@@ -26,6 +26,7 @@ import Arrangement from "./components/Arrangement";
 import Toolbar from "./components/Toolbar";
 import About from "./components/About";
 import Export from "./components/Export";
+import type { MenuGroup } from "./components/AppMenu";
 import ContextMenu from "./components/ContextMenu";
 import type { MenuItem } from "./components/ContextMenu";
 import Mixer from "./components/Mixer";
@@ -972,6 +973,33 @@ export default function App() {
     [mutate, snap, flashNotice]
   );
 
+  /** Load an audio file as the instrument's sampler source. */
+  const loadSample = useCallback(
+    async (trackId: string) => {
+      try {
+        const path = await api.pickAudioFile();
+        if (!path) return;
+        setBusy(true);
+        const asset = await api.importAudio(path);
+        mutate((prev) => ({
+          ...prev,
+          media: [...prev.media, asset],
+          tracks: prev.tracks.map((track) =>
+            track.id === trackId
+              ? { ...track, sample: { media_id: asset.id, root_note: 60 } }
+              : track
+          ),
+        }));
+        flashNotice(`sample ${asset.name}`);
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [mutate, flashNotice]
+  );
+
   const importClick = useCallback(async () => {
     try {
       const path = await api.pickAudioFile();
@@ -1284,6 +1312,70 @@ export default function App() {
     return relative > 0.05 && relative < clipLengthBeats(clip, p.tempo) - 0.05;
   })();
 
+  /** The app menu: what the app can do today, greyed out where it cannot yet. */
+  const appMenu: MenuGroup[] = [
+    {
+      label: "File",
+      items: [
+        { label: "New project", disabled: true, hint: "Not built yet: a new project needs its own save flow" },
+        { label: "Open project", disabled: true, hint: "Not built yet: opening a .spicy file by hand" },
+        { label: "Save", onSelect: saveNow, hint: "Save the project to its file" },
+        { label: "Save as", disabled: true, hint: "Not built yet: saving under a new name" },
+        { label: "Import audio", onSelect: importClick, hint: "Bring an audio file in as a clip" },
+        { label: "Export mix", onSelect: () => setExportOpen(true), hint: "Render the mix to a file" },
+      ],
+    },
+    {
+      label: "Edit",
+      items: [
+        { label: "Undo", onSelect: undo },
+        { label: "Redo", onSelect: redo },
+        { label: "Cut", onSelect: () => { copyClip(); deleteClip(); }, disabled: !selectedClip, hint: "Copy the clip and remove it" },
+        { label: "Copy", onSelect: copyClip, disabled: !selectedClip },
+        { label: "Paste", onSelect: pasteClip, disabled: !clipboard.current },
+        { label: "Delete", onSelect: deleteClip, disabled: !selectedClip },
+        { label: "Select all", disabled: true, hint: "Not built yet: multi-clip selection" },
+      ],
+    },
+    {
+      label: "Add",
+      items: [
+        { label: "Instrument track", onSelect: () => addTrack("instrument") },
+        { label: "Audio track", onSelect: () => addTrack("audio") },
+        { label: "MIDI clip", disabled: true, hint: "Draw a clip on an instrument lane, or press + MIDI in the piano roll" },
+        { label: "Load sample", onSelect: () => { if (selectedTrack) void loadSample(selectedTrack); }, disabled: !selectedTrack, hint: "Load a sample onto the selected instrument" },
+      ],
+    },
+    {
+      label: "View",
+      items: [
+        { label: "Mixer", onSelect: () => setDockTab("mixer") },
+        { label: "Instrument", onSelect: () => setDockTab("keys") },
+        { label: "Piano roll", onSelect: () => setDockTab("piano") },
+        { label: "Browser", disabled: true, hint: "Not built yet: the browser panel is empty" },
+        { label: "Zoom in", onSelect: () => setPxPerBeat(Math.min(120, pxPerBeat * 1.3)) },
+        { label: "Zoom out", onSelect: () => setPxPerBeat(Math.max(8, pxPerBeat / 1.3)) },
+      ],
+    },
+    {
+      label: "Options",
+      items: [
+        { label: "Audio device", disabled: true, hint: "Not built yet: device picker in settings" },
+        { label: "Buffer size", disabled: true, hint: "Not built yet: settings panel" },
+        { label: "Mic input", disabled: true, hint: "Next on the list: the mic picker" },
+        { label: "Metronome", onSelect: () => void setMetronome(!(transport?.metronome ?? false)) },
+        { label: "Tempo", disabled: true, hint: "Set it from the counter in the top bar" },
+      ],
+    },
+    {
+      label: "Help",
+      items: [
+        { label: "Keyboard shortcuts", disabled: true, hint: "Not built yet: the shortcuts sheet" },
+        { label: "About SpicyLab", onSelect: () => setAboutOpen(true) },
+      ],
+    },
+  ];
+
   const ready = project !== null && status !== null;
 
   if (!project) {
@@ -1319,6 +1411,7 @@ export default function App() {
         onExport={() => setExportOpen(true)}
         onImport={importClick}
         onSave={saveNow}
+        menu={appMenu}
         onRecord={onRecord}
         recording={recording}
         canRecord={recording || Boolean(armed && input)}
@@ -1331,7 +1424,6 @@ export default function App() {
                 ? "Record: arm an audio track first (the red dot on the track)"
                 : `Record onto the armed track (${input.device})`
         }
-        onAbout={() => setAboutOpen(true)}
         busy={busy}
       />
       {menu && (
@@ -1417,6 +1509,7 @@ export default function App() {
         onSelectTrack={setSelectedTrack}
         onUpdateTrack={updateTrack}
         onMasterGain={setMasterGain}
+        onLoadSample={loadSample}
         onNoteOn={noteOn}
         onNoteOff={noteOff}
       />

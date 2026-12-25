@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import AppMenu, { type MenuGroup } from "./AppMenu";
 import {
   Export,
   ArrowUUpLeft,
   ArrowUUpRight,
-  DotsThree,
   FloppyDisk,
   Pause,
   Play,
@@ -42,7 +42,7 @@ type Props = {
   recording: boolean;
   canRecord: boolean;
   recordHint: string;
-  onAbout: () => void;
+  menu: MenuGroup[];
   busy: boolean;
 };
 
@@ -89,7 +89,7 @@ export default function TopBar({
   recording,
   canRecord,
   recordHint,
-  onAbout,
+  menu,
   busy,
 }: Props) {
   const [tempoText, setTempoText] = useState("120.0");
@@ -264,9 +264,7 @@ export default function TopBar({
           <FloppyDisk size={12} weight="regular" />
           <span>SAVE</span>
         </button>
-        <button className="abtn" onClick={onAbout} title="About SpicyLab and its licences">
-          <DotsThree size={14} weight="regular" />
-        </button>
+        <AppMenu groups={menu} />
       </div>
     </header>
   );

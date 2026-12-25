@@ -4,7 +4,16 @@ import { Slider } from "./Controls";
 type Props = {
   track: Track;
   onChange: (patch: Partial<Track>) => void;
+  /** Name of the sample loaded on this track, when one is loaded. */
+  sampleName: string | null;
+  onLoadSample: () => void;
 };
+
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+function noteName(note: number) {
+  return `${NOTE_NAMES[((note % 12) + 12) % 12]}${Math.floor(note / 12) - 1}`;
+}
 
 const WAVES: { value: "sine" | "saw" | "square"; label: string }[] = [
   { value: "sine", label: "Sine" },
@@ -36,15 +45,80 @@ function Row({
  * The instrument's own controls, beside the keyboard. Every value is a real
  * synth or filter parameter the engine already reads.
  */
-export default function InstrumentPanel({ track, onChange }: Props) {
+export default function InstrumentPanel({
+  track,
+  onChange,
+  sampleName,
+  onLoadSample,
+}: Props) {
   const synth = track.synth;
   const filter = track.filter;
+  const sample = track.sample ?? null;
   const ms = (value: number) => `${Math.round(value)} ms`;
 
   return (
     <div className="ipanel">
       <div className="ip-group">
-        <span className="ip-head">Oscillator</span>
+        <span className="ip-head">Sampler</span>
+        <Row label="Sample" value={sample ? "loaded" : "none"}>
+          <div className="ip-steps">
+            <button
+              className="tg wide"
+              onClick={onLoadSample}
+              title={
+                sample
+                  ? "Replace the sample on this instrument"
+                  : "Load a wav, mp3, flac or ogg file and play it across the keyboard"
+              }
+            >
+              {sample ? "Replace" : "Load sample"}
+            </button>
+            {sample && (
+              <button
+                className="tg tiny-step"
+                onClick={() => onChange({ sample: null })}
+                title="Drop the sample and go back to the oscillator"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </Row>
+        <Row label="File" value={sample ? (sampleName ?? "missing") : "-"}>
+          <span className="ip-sample" title={sampleName ?? ""}>
+            {sample ? (sampleName ?? "file missing") : "no sample loaded"}
+          </span>
+        </Row>
+        {sample && (
+          <Row label="Root" value={noteName(sample.root_note)}>
+            <div className="ip-steps">
+              <button
+                className="tg tiny-step"
+                onClick={() =>
+                  onChange({ sample: { ...sample, root_note: Math.max(0, sample.root_note - 1) } })
+                }
+                title="The sample sounds one semitone lower"
+              >
+                -
+              </button>
+              <button
+                className="tg tiny-step"
+                onClick={() =>
+                  onChange({
+                    sample: { ...sample, root_note: Math.min(127, sample.root_note + 1) },
+                  })
+                }
+                title="The sample sounds one semitone higher"
+              >
+                +
+              </button>
+            </div>
+          </Row>
+        )}
+      </div>
+
+      <div className="ip-group">
+        <span className="ip-head">{sample ? "Oscillator (unused)" : "Oscillator"}</span>
         <div className="ip-waves">
           {WAVES.map((wave) => (
             <button

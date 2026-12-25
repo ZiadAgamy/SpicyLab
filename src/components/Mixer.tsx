@@ -30,6 +30,7 @@ type Props = {
   onSelectTrack: (id: string) => void;
   onUpdateTrack: (id: string, patch: Partial<Track>) => void;
   onMasterGain: (gain: number) => void;
+  onLoadSample: (trackId: string) => void;
   onNoteOn: (trackId: string, note: number) => void;
   onNoteOff: (trackId: string, note: number) => void;
 };
@@ -102,6 +103,7 @@ export default function Mixer({
   onSelectTrack,
   onUpdateTrack,
   onMasterGain,
+  onLoadSample,
   onNoteOn,
   onNoteOff,
 }: Props) {
@@ -171,8 +173,12 @@ export default function Mixer({
         {tab === "keys" && instrument && (
           <div className="dbody-keys">
             <InstrumentPanel
-            track={instrument}
+              track={instrument}
               onChange={(patch) => onUpdateTrack(instrument.id, patch)}
+              sampleName={
+                project.media.find((item) => item.id === instrument.sample?.media_id)?.name ?? null
+              }
+              onLoadSample={() => onLoadSample(instrument.id)}
             />
           <div className="keyboard">
             {(() => {

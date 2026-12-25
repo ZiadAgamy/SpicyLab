@@ -1973,7 +1973,7 @@ body.track-dragging {
    way first, then the meter labels, then the button labels, so EXPORT,
    IMPORT, SAVE and the menu button are always fully on screen. */
 .top {
-  overflow: hidden;
+  overflow: visible;
 }
 
 .top .proj {
@@ -2354,4 +2354,86 @@ select,
 }
 .abtn.snapunit.dim {
   opacity: 0.5;
+}
+
+.ip-sample {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--txt2);
+}
+
+/* ---- app menu ---- */
+.appmenu {
+  position: relative;
+  flex: 0 0 auto;
+}
+.appmenu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: row-reverse;
+  z-index: 2500;
+  background: #1c1a18;
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+.appmenu-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 132px;
+  padding: 4px;
+  border-left: 1px solid var(--line2);
+}
+.appmenu-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 9px;
+  background: transparent;
+  border: none;
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--txt2);
+  text-align: left;
+}
+.appmenu-entry:hover,
+.appmenu-entry.on {
+  background: rgba(240, 236, 229, 0.07);
+  color: var(--bone);
+}
+.appmenu-sub {
+  display: flex;
+  flex-direction: column;
+  min-width: 196px;
+  padding: 4px;
+}
+.appmenu-item {
+  padding: 7px 10px;
+  background: transparent;
+  border: none;
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--txt2);
+  text-align: left;
+}
+.appmenu-item:hover:not(:disabled) {
+  background: rgba(240, 236, 229, 0.07);
+  color: var(--bone);
+}
+.appmenu-item:disabled {
+  color: #4a463f;
 }
