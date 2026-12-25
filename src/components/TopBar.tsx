@@ -42,7 +42,7 @@ type Props = {
   busy: boolean;
 };
 
-const LED_COUNT = 12;
+const LED_COUNT = 8;
 
 /** dBFS to a 0..1 position on the LED row. -60 dB is empty, 0 dB is full. */
 function levelFraction(db: number): number {
@@ -221,7 +221,9 @@ export default function TopBar({
       <div className="proj">
         <span className="lb">PROJECT</span>
         <span className="pv">
-          {projectName}
+          <span className="pname" title={projectName}>
+            {projectName}
+          </span>
           <i className="pstate">{saveState}</i>
         </span>
       </div>
