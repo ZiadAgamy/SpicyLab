@@ -7,6 +7,8 @@ description = "SpicyLab audio engine: CPAL device, transport clock, clip playbac
 [dependencies]
 mp3lame-encoder = "0.3"
 fdk-aac = "0.8"
+mp4 = "0.14"
+bytes = "1"
 cpal = "0.15"
 alsa = "0.9"
 serde = { version = "1", features = ["derive"] }
