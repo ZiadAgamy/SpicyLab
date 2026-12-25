@@ -88,6 +88,14 @@ pub struct RecordedTake {
     pub sample_rate: u32,
 }
 
+/// A finished offline render: interleaved stereo at the engine rate.
+#[derive(Debug, Clone)]
+pub struct Rendered {
+    pub samples: Vec<f32>,
+    pub sample_rate: u32,
+    pub seconds: f64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MixerState {
     pub master_peak_db: f32,
@@ -755,6 +763,62 @@ impl EngineHandle {
         })
     }
 
+    /// Render the project offline, faster than realtime, through the same
+    /// mixer the audio callback uses.
+    pub fn render(&self, project: &Project, end_beat: f64) -> Result<Rendered, String> {
+        self.set_project(project.clone())?;
+        let snapshot = self.shared.snapshot.lock().unwrap().clone();
+        let sr = self.status.sample_rate;
+        let sr_f = sr as f32;
+        let bpm = project.tempo.max(1.0);
+        let sec_per_beat = 60.0 / bpm;
+        let master_gain = project.master_gain;
+        let total_frames = ((end_beat.max(0.0) * sec_per_beat) * sr as f64).ceil() as usize;
+        let block = 512usize;
+        let mut dsp_map: HashMap<String, TrackDsp> = HashMap::new();
+        let mut meters: HashMap<String, f32> = HashMap::new();
+        let mut mono: Vec<f32> = vec![0.0; block];
+        let mut left: Vec<f32> = vec![0.0; block];
+        let mut right: Vec<f32> = vec![0.0; block];
+        let mut out: Vec<f32> = Vec::with_capacity(total_frames * 2);
+        let mut base = 0u64;
+        while (base as usize) < total_frames {
+            let frames = block.min(total_frames - base as usize);
+            for value in left.iter_mut() {
+                *value = 0.0;
+            }
+            for value in right.iter_mut() {
+                *value = 0.0;
+            }
+            mix_tracks(
+                &snapshot,
+                &mut dsp_map,
+                &mut meters,
+                sr,
+                frames,
+                sr_f,
+                base,
+                0.0,
+                sec_per_beat,
+                master_gain,
+                true,
+                &mut mono,
+                &mut left,
+                &mut right,
+            );
+            for index in 0..frames {
+                out.push(left[index].clamp(-1.0, 1.0));
+                out.push(right[index].clamp(-1.0, 1.0));
+            }
+            base += frames as u64;
+        }
+        Ok(Rendered {
+            samples: out,
+            sample_rate: sr,
+            seconds: total_frames as f64 / sr as f64,
+        })
+    }
+
     pub fn mixer_state(&self) -> MixerState {
         let meters = self.shared.meters.lock().unwrap().clone();
         let master = *self.shared.master_peak.lock().unwrap();
@@ -1235,6 +1299,161 @@ where
     )
 }
 
+/// Mix one block of every track into the left and right buses.
+///
+/// The audio callback and the offline renderer both call this, so a file
+/// exported from a project is the same signal the app plays, not a second
+/// implementation that can drift from it.
+#[allow(clippy::too_many_arguments)]
+fn mix_tracks(
+    snapshot: &Snapshot,
+    dsp_map: &mut HashMap<String, TrackDsp>,
+    meters: &mut HashMap<String, f32>,
+    sample_rate: u32,
+    frames: usize,
+    sr: f32,
+    base: u64,
+    anchor_beats: f64,
+    sec_per_beat: f64,
+    master_gain: f32,
+    playing: bool,
+    mono: &mut Vec<f32>,
+    left: &mut Vec<f32>,
+    right: &mut Vec<f32>,
+) {
+    let _ = frames;
+            for plan in &snapshot.tracks {
+                let dsp = dsp_map
+                    .entry(plan.id.clone())
+                    .or_insert_with(|| TrackDsp::new(sample_rate));
+
+                // 1. clips into the mono scratch
+                for sample in mono.iter_mut() {
+                    *sample = 0.0;
+                }
+                if playing {
+                    for (index, sample) in mono.iter_mut().enumerate() {
+                        let beat = anchor_beats
+                            + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
+                        for clip in &plan.clips {
+                            if beat >= clip.start_beat && beat < clip.end_beat {
+                                if let Some(audio) = snapshot.media.get(&clip.media_id) {
+                                    let pos = (clip.offset_sec
+                                        + (beat - clip.start_beat) * sec_per_beat)
+                                        * sr as f64;
+                                    let idx = pos.floor() as usize;
+                                    if idx + 1 < audio.len() {
+                                        let frac = (pos - idx as f64) as f32;
+                                        let a = audio[idx];
+                                        let b = audio[idx + 1];
+                                        *sample += (a + (b - a) * frac) * clip.gain;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. instrument voices
+                if let Some(synth) = &plan.synth {
+                    let attack_step = 1.0 / (synth.attack * sr);
+                    let decay_step = (1.0 - synth.sustain).max(0.0001) / (synth.decay * sr);
+                    let release_step = 1.0 / (synth.release * sr);
+                    for sample in mono.iter_mut() {
+                        let mut voice_sum = 0.0;
+                        for voice in dsp.voices.iter_mut() {
+                            if voice.stage == Stage::Idle {
+                                continue;
+                            }
+                            match voice.stage {
+                                Stage::Attack => {
+                                    voice.env += attack_step;
+                                    if voice.env >= 1.0 {
+                                        voice.env = 1.0;
+                                        voice.stage = Stage::Decay;
+                                    }
+                                }
+                                Stage::Decay => {
+                                    voice.env -= decay_step;
+                                    if voice.env <= synth.sustain {
+                                        voice.env = synth.sustain;
+                                        voice.stage = Stage::Sustain;
+                                    }
+                                }
+                                Stage::Sustain => {
+                                    voice.env = synth.sustain;
+                                }
+                                Stage::Release => {
+                                    voice.env -= release_step;
+                                    if voice.env <= 0.0 {
+                                        voice.env = 0.0;
+                                        voice.stage = Stage::Idle;
+                                        continue;
+                                    }
+                                }
+                                Stage::Idle => {}
+                            }
+                            let wave = match synth.wave {
+                                1 => 2.0 * voice.phase - 1.0,
+                                2 => {
+                                    if voice.phase < 0.5 {
+                                        1.0
+                                    } else {
+                                        -1.0
+                                    }
+                                }
+                                _ => (voice.phase * TAU).sin(),
+                            };
+                            voice.phase += voice.freq / sr;
+                            if voice.phase >= 1.0 {
+                                voice.phase -= 1.0;
+                            }
+                            voice_sum += wave * voice.env;
+                        }
+                        *sample += voice_sum * synth.gain * 0.35;
+                    }
+                }
+
+                // 3. filter
+                if let Some((cutoff, resonance)) = plan.filter {
+                    dsp.filter.set_lowpass(cutoff, resonance, sr);
+                    for sample in mono.iter_mut() {
+                        *sample = dsp.filter.process(*sample);
+                    }
+                }
+
+                // 4. delay
+                if let Some((time_ms, feedback, mix)) = plan.delay {
+                    let delay_samples =
+                        ((time_ms / 1000.0) * sr).clamp(1.0, (DELAY_SECONDS * sr) - 1.0) as usize;
+                    let len = dsp.delay.len();
+                    for sample in mono.iter_mut() {
+                        let read = (dsp.delay_pos + len - delay_samples) % len;
+                        let echo = dsp.delay[read];
+                        dsp.delay[dsp.delay_pos] = *sample + echo * feedback;
+                        dsp.delay_pos = (dsp.delay_pos + 1) % len;
+                        *sample = *sample * (1.0 - mix) + echo * mix;
+                    }
+                }
+
+                // 5. gain, pan, meters
+                let gain = plan.gain * master_gain;
+                let pan = plan.pan;
+                let left_gain = gain * ((1.0 - pan) * 0.5).sqrt();
+                let right_gain = gain * ((1.0 + pan) * 0.5).sqrt();
+                let mut peak = 0.0f32;
+                for (index, sample) in mono.iter().enumerate() {
+                    let value = *sample;
+                    left[index] += value * left_gain;
+                    right[index] += value * right_gain;
+                    if value.abs() > peak {
+                        peak = value.abs();
+                    }
+                }
+                meters.insert(plan.id.clone(), peak);
+            }
+}
+
 fn build_stream<T>(
     device: &cpal::Device,
     config: &StreamConfig,
@@ -1318,136 +1537,22 @@ where
 
             {
                 let mut dsp_map = state.dsp.lock().unwrap();
-                for plan in &snapshot.tracks {
-                    let dsp = dsp_map
-                        .entry(plan.id.clone())
-                        .or_insert_with(|| TrackDsp::new(state.sample_rate));
-
-                    // 1. clips into the mono scratch
-                    for sample in mono.iter_mut() {
-                        *sample = 0.0;
-                    }
-                    if playing {
-                        for (index, sample) in mono.iter_mut().enumerate() {
-                            let beat = anchor_beats
-                                + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
-                            for clip in &plan.clips {
-                                if beat >= clip.start_beat && beat < clip.end_beat {
-                                    if let Some(audio) = snapshot.media.get(&clip.media_id) {
-                                        let pos = (clip.offset_sec
-                                            + (beat - clip.start_beat) * sec_per_beat)
-                                            * sr as f64;
-                                        let idx = pos.floor() as usize;
-                                        if idx + 1 < audio.len() {
-                                            let frac = (pos - idx as f64) as f32;
-                                            let a = audio[idx];
-                                            let b = audio[idx + 1];
-                                            *sample += (a + (b - a) * frac) * clip.gain;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 2. instrument voices
-                    if let Some(synth) = &plan.synth {
-                        let attack_step = 1.0 / (synth.attack * sr);
-                        let decay_step = (1.0 - synth.sustain).max(0.0001) / (synth.decay * sr);
-                        let release_step = 1.0 / (synth.release * sr);
-                        for sample in mono.iter_mut() {
-                            let mut voice_sum = 0.0;
-                            for voice in dsp.voices.iter_mut() {
-                                if voice.stage == Stage::Idle {
-                                    continue;
-                                }
-                                match voice.stage {
-                                    Stage::Attack => {
-                                        voice.env += attack_step;
-                                        if voice.env >= 1.0 {
-                                            voice.env = 1.0;
-                                            voice.stage = Stage::Decay;
-                                        }
-                                    }
-                                    Stage::Decay => {
-                                        voice.env -= decay_step;
-                                        if voice.env <= synth.sustain {
-                                            voice.env = synth.sustain;
-                                            voice.stage = Stage::Sustain;
-                                        }
-                                    }
-                                    Stage::Sustain => {
-                                        voice.env = synth.sustain;
-                                    }
-                                    Stage::Release => {
-                                        voice.env -= release_step;
-                                        if voice.env <= 0.0 {
-                                            voice.env = 0.0;
-                                            voice.stage = Stage::Idle;
-                                            continue;
-                                        }
-                                    }
-                                    Stage::Idle => {}
-                                }
-                                let wave = match synth.wave {
-                                    1 => 2.0 * voice.phase - 1.0,
-                                    2 => {
-                                        if voice.phase < 0.5 {
-                                            1.0
-                                        } else {
-                                            -1.0
-                                        }
-                                    }
-                                    _ => (voice.phase * TAU).sin(),
-                                };
-                                voice.phase += voice.freq / sr;
-                                if voice.phase >= 1.0 {
-                                    voice.phase -= 1.0;
-                                }
-                                voice_sum += wave * voice.env;
-                            }
-                            *sample += voice_sum * synth.gain * 0.35;
-                        }
-                    }
-
-                    // 3. filter
-                    if let Some((cutoff, resonance)) = plan.filter {
-                        dsp.filter.set_lowpass(cutoff, resonance, sr);
-                        for sample in mono.iter_mut() {
-                            *sample = dsp.filter.process(*sample);
-                        }
-                    }
-
-                    // 4. delay
-                    if let Some((time_ms, feedback, mix)) = plan.delay {
-                        let delay_samples =
-                            ((time_ms / 1000.0) * sr).clamp(1.0, (DELAY_SECONDS * sr) - 1.0) as usize;
-                        let len = dsp.delay.len();
-                        for sample in mono.iter_mut() {
-                            let read = (dsp.delay_pos + len - delay_samples) % len;
-                            let echo = dsp.delay[read];
-                            dsp.delay[dsp.delay_pos] = *sample + echo * feedback;
-                            dsp.delay_pos = (dsp.delay_pos + 1) % len;
-                            *sample = *sample * (1.0 - mix) + echo * mix;
-                        }
-                    }
-
-                    // 5. gain, pan, meters
-                    let gain = plan.gain * master_gain;
-                    let pan = plan.pan;
-                    let left_gain = gain * ((1.0 - pan) * 0.5).sqrt();
-                    let right_gain = gain * ((1.0 + pan) * 0.5).sqrt();
-                    let mut peak = 0.0f32;
-                    for (index, sample) in mono.iter().enumerate() {
-                        let value = *sample;
-                        left[index] += value * left_gain;
-                        right[index] += value * right_gain;
-                        if value.abs() > peak {
-                            peak = value.abs();
-                        }
-                    }
-                    meters.insert(plan.id.clone(), peak);
-                }
+                mix_tracks(
+                    &snapshot,
+                    &mut dsp_map,
+                    &mut meters,
+                    state.sample_rate,
+                    frames,
+                    sr,
+                    base,
+                    anchor_beats,
+                    sec_per_beat,
+                    master_gain,
+                    playing,
+                    &mut mono,
+                    &mut left,
+                    &mut right,
+                );
             }
 
             // master bus
