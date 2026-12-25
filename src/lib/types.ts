@@ -53,6 +53,14 @@ export type MediaAsset = {
   id: string;
   name: string;
   path: string;
+  /** path stored in the project file, relative to it */
+  relative_path?: string;
+  sha256?: string;
+  byte_size?: number;
+  /** the sample file is not where the project says it is */
+  missing?: boolean;
+  /** the file is there but its hash differs from the one saved */
+  changed?: boolean;
   source_rate: number;
   duration_sec: number;
   peaks: [number, number][];

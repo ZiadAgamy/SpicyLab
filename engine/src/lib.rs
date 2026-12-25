@@ -690,6 +690,7 @@ impl EngineHandle {
     pub fn open_project(&self, path: &str) -> Result<Project, String> {
         let path = PathBuf::from(path);
         let mut project = read_project(&path)?;
+        project.name = name_from_path(&path);
         *self.shared.project_path.lock().unwrap() = path.clone();
         resolve_media(&mut project, &path);
         self.load_media(&project)?;
@@ -701,6 +702,7 @@ impl EngineHandle {
 
     pub fn save_as(&self, path: &str, mut project: Project) -> Result<Project, String> {
         let path = PathBuf::from(path);
+        project.name = name_from_path(&path);
         *self.shared.project_path.lock().unwrap() = path.clone();
         self.save_to(&mut project, &path)
     }
@@ -878,6 +880,13 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
     }
 }
 
+/// The project name is the file name, so the header and the window agree.
+fn name_from_path(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Untitled project".to_string())
+}
+
 /// ~/SpicyLab/Untitled.spicy
 pub fn default_project_path() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
@@ -961,6 +970,7 @@ fn migrate_legacy(target: &Path) -> Result<Option<Project>, String> {
         }
     }
     project.schema = project::SCHEMA;
+    project.name = name_from_path(target);
 
     if let Some(dir) = target.parent() {
         std::fs::create_dir_all(dir).ok();

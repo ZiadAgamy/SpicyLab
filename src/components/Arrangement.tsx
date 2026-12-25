@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Minus, Plus, UploadSimple } from "@phosphor-icons/react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { TransportState } from "../lib/api";
 import type { Clip, Project, SnapMode, Track, TrackKind } from "../lib/types";
 import { BEATS_PER_BAR, projectEndBeat, snapBeat } from "../lib/types";
@@ -38,6 +39,7 @@ type Props = {
   onDuplicate: () => void;
   onDeleteClip: () => void;
   canSplit: boolean;
+  onDropFiles: (paths: string[], trackId: string | null, beat: number) => void;
 };
 
 function hexA(hex: string, alpha: number): string {
@@ -69,6 +71,7 @@ export default function Arrangement({
   onDuplicate,
   onDeleteClip,
   canSplit,
+  onDropFiles,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -95,6 +98,47 @@ export default function Arrangement({
       el.scrollLeft = Math.max(0, playheadX - el.clientWidth * 0.3);
     }
   }, [playheadX, transport?.playing]);
+
+
+  // Files dragged in from the file manager. Tauri's own drag-drop events are
+  // used because the webview swallows HTML5 drops. The drop point decides the
+  // lane and the beat; a drop outside any lane gets a new audio track.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type !== "drop") return;
+        if (payload.paths.length === 0) return;
+        const el = scroller.current;
+        if (!el) return;
+        const scale = window.devicePixelRatio || 1;
+        const x = payload.position.x / scale;
+        const y = payload.position.y / scale;
+        const rect = el.getBoundingClientRect();
+        const lanes = Array.from(el.querySelectorAll<HTMLElement>(".lane"));
+        let target: string | null = null;
+        lanes.forEach((lane, index) => {
+          const laneRect = lane.getBoundingClientRect();
+          if (y >= laneRect.top && y <= laneRect.bottom) {
+            target = project.tracks[index]?.id ?? null;
+          }
+        });
+        const rawBeat = (x - rect.left + el.scrollLeft) / pxPerBeat;
+        const beat = rawBeat < 0 ? 0 : rawBeat;
+        onDropFiles(payload.paths, target, snapBeat(beat, snap));
+      })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch((e) => console.error("drag and drop unavailable", e));
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [onDropFiles, project.tracks, pxPerBeat, snap]);
 
   const beatAt = (clientX: number): number => {
     const el = scroller.current;
@@ -279,7 +323,9 @@ export default function Arrangement({
                     return (
                       <div
                         key={clip.id}
-                        className={`clip${selectedClip === clip.id ? " selected" : ""}`}
+                        className={`clip${selectedClip === clip.id ? " selected" : ""}${
+                          asset?.missing ? " missing" : asset?.changed ? " changed" : ""
+                        }`}
                         style={{
                           left: start * pxPerBeat,
                           width,
@@ -298,6 +344,10 @@ export default function Arrangement({
                           color={track.color}
                         />
                         <span className="clip-name">{clip.name}</span>
+                        {asset?.missing && <span className="clip-state">sample missing</span>}
+                        {!asset?.missing && asset?.changed && (
+                          <span className="clip-state">sample changed</span>
+                        )}
                         <span className="clip-handle left" />
                         <span className="clip-handle right" />
                       </div>

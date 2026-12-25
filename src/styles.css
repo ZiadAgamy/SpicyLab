@@ -578,6 +578,8 @@ input {
 }
 
 .status-engine {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
@@ -1301,4 +1303,39 @@ input {
 
 .transport-btn {
   color: var(--text);
+}
+
+/* a sample the project expects but cannot find (or one that changed on disk) */
+.clip.missing {
+  border-color: #ff5a5a;
+  border-style: dashed;
+  background: rgba(255, 90, 90, 0.1);
+}
+.clip.changed {
+  border-color: #f0b429;
+  border-style: dashed;
+}
+.clip-state {
+  position: absolute;
+  right: 8px;
+  top: 4px;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: #ff9d9d;
+  background: rgba(20, 12, 12, 0.7);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.clip.changed .clip-state {
+  color: #ffd28a;
+  background: rgba(24, 18, 8, 0.7);
+}
+.status-notice {
+  flex: 0 1 auto;
+  font-size: 11.5px;
+  color: #ffcf9b;
+  max-width: 46vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

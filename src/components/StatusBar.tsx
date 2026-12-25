@@ -3,11 +3,12 @@ import type { EngineStatus } from "../lib/api";
 type Props = {
   status: EngineStatus | null;
   error: string | null;
+  notice: string | null;
   testTone: boolean;
   onToggleTestTone: () => void;
 };
 
-export default function StatusBar({ status, error, testTone, onToggleTestTone }: Props) {
+export default function StatusBar({ status, error, notice, testTone, onToggleTestTone }: Props) {
   const engine = status
     ? status.error
       ? `${status.device} · ${status.error}`
@@ -20,6 +21,8 @@ export default function StatusBar({ status, error, testTone, onToggleTestTone }:
     <footer className="statusbar">
       <span className={`status-dot${error ? " bad" : ""}`} />
       <span className="status-engine mono">{error ? `engine error: ${error}` : engine}</span>
+
+      {notice && <span className="status-notice">{notice}</span>}
 
       <span className="spacer" />
 

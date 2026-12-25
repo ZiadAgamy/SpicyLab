@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import * as api from "./lib/api";
 import type { EngineStatus, TransportState } from "./lib/api";
-import type { Clip, Project, SnapMode, Track, TrackKind } from "./lib/types";
+import type { Clip, MediaAsset, Project, SnapMode, Track, TrackKind } from "./lib/types";
 import { TRACK_COLORS, clipLengthBeats, newId, snapBeat } from "./lib/types";
 import TopBar from "./components/TopBar";
 import Transport from "./components/Transport";
@@ -43,6 +42,7 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [transport, setTransport] = useState<TransportState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
@@ -53,12 +53,19 @@ export default function App() {
   const [meters, setMeters] = useState<Record<string, number>>({});
   const [masterDb, setMasterDb] = useState(-60);
 
+  const noticeTimer = useRef<number | null>(null);
   const projectRef = useRef<Project | null>(null);
   const meterRef = useRef(-60);
 
   const applyProject = useCallback((next: Project) => {
     projectRef.current = next;
     setProject(next);
+  }, []);
+
+  const flashNotice = useCallback((text: string | null) => {
+    setNotice(text);
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = text ? window.setTimeout(() => setNotice(null), 12000) : null;
   }, []);
 
   const mutate = useCallback(
@@ -413,6 +420,68 @@ export default function App() {
     [mutate, selectedTrack, snap, transport?.beats]
   );
 
+
+  // Files dropped from the file manager land on the lane and beat they were
+  // dropped on. Several files are placed one after another from that point.
+  const dropFiles = useCallback(
+    async (paths: string[], trackId: string | null, beat: number) => {
+      if (paths.length === 0) return;
+      setBusy(true);
+      const imported: MediaAsset[] = [];
+      const refused: string[] = [];
+      for (const path of paths) {
+        try {
+          imported.push(await api.importAudio(path));
+        } catch (e) {
+          const name = path.split("/").pop() ?? path;
+          refused.push(`${name}: ${String(e)}`);
+        }
+      }
+      if (imported.length > 0) {
+        mutate((prev) => {
+          const wanted = trackId
+            ? prev.tracks.find((t) => t.id === trackId && t.kind === "audio")
+            : undefined;
+          const track = wanted ?? makeTrack("audio", prev.tracks.length);
+          const tracks = wanted ? prev.tracks : [...prev.tracks, track];
+          const secPerBeat = 60 / prev.tempo;
+          let at = snapBeat(Math.max(0, beat), snap);
+          const clips: Clip[] = [];
+          for (const asset of imported) {
+            clips.push({
+              id: newId("clip"),
+              track_id: track.id,
+              media_id: asset.id,
+              name: asset.name,
+              start_beat: at,
+              source_offset_sec: 0,
+              duration_sec: asset.duration_sec,
+              gain: 1,
+            });
+            at += asset.duration_sec / secPerBeat;
+          }
+          setSelectedTrack(track.id);
+          setSelectedClip(clips[clips.length - 1].id);
+          return {
+            ...prev,
+            tracks,
+            media: [...prev.media, ...imported],
+            clips: [...prev.clips, ...clips],
+          };
+        });
+      }
+      setBusy(false);
+      flashNotice(
+        refused.length > 0
+          ? `not imported - ${refused.join("; ")}`
+          : imported.length > 1
+            ? `${imported.length} clips imported`
+            : null
+      );
+    },
+    [mutate, snap, flashNotice]
+  );
+
   const importClick = useCallback(async () => {
     try {
       const path = await api.pickAudioFile();
@@ -426,9 +495,9 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
-    listen<string>("spicylab://project-opened", () => {
+    listen<string>("spicylab://project-opened", (event) => {
       api
-        .projectLoad()
+        .projectOpen(event.payload)
         .then((loaded) => {
           applyProject(loaded);
           setSaveState("saved");
@@ -445,29 +514,6 @@ export default function App() {
       unlisten?.();
     };
   }, [applyProject]);
-
-  // files dropped on the window are imported at the playhead
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type === "drop") {
-          for (const path of event.payload.paths) {
-            void importPath(path);
-          }
-        }
-      })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [importPath]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -555,6 +601,7 @@ export default function App() {
           onDuplicate={duplicateClip}
           onDeleteClip={deleteClip}
           canSplit={canSplit}
+          onDropFiles={dropFiles}
         />
       </main>
       <Mixer
@@ -571,6 +618,7 @@ export default function App() {
       <StatusBar
         status={status}
         error={error}
+        notice={notice}
         testTone={transport?.test_tone ?? false}
         onToggleTestTone={onToggleTestTone}
       />
