@@ -344,6 +344,85 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
     }
 }
 
+
+/// Where the window was last left: size, position, and whether it was
+/// maximised. Kept in the app's own config directory, never in the project.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
+struct WindowState {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    maximized: bool,
+}
+
+fn window_state_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    let dir = app.path().app_config_dir().ok()?;
+    Some(dir.join("window.json"))
+}
+
+fn load_window_state(app: &tauri::AppHandle) -> Option<WindowState> {
+    let path = window_state_path(app)?;
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn save_window_state(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let maximized = window.is_maximized().unwrap_or(false);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let position = window.outer_position().ok();
+    let size = window.inner_size().ok();
+    let (Some(position), Some(size)) = (position, size) else {
+        return;
+    };
+    let state = WindowState {
+        x: position.x,
+        y: position.y,
+        width: (size.width as f64 / scale).round() as u32,
+        height: (size.height as f64 / scale).round() as u32,
+        maximized,
+    };
+    let Some(path) = window_state_path(app) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_string(&state) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// Bring a remembered window back, kept inside the screen it was left on so a
+/// smaller monitor or a panel at the top cannot push it off the edge.
+fn restore_window(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    let Some(state) = load_window_state(app) else {
+        // Nothing remembered yet: open filling the screen, which is what he
+        // asked for on a fresh install.
+        let _ = window.maximize();
+        return;
+    };
+    if state.maximized {
+        let _ = window.maximize();
+        return;
+    }
+    let mut width = state.width.clamp(860, 8000);
+    let mut height = state.height.clamp(600, 8000);
+    if let Ok(Some(monitor)) = window.current_monitor() {
+        let size = monitor.size();
+        let scale = monitor.scale_factor();
+        let max_width = (size.width as f64 / scale).round() as u32;
+        let max_height = (size.height as f64 / scale).round() as u32;
+        width = width.min(max_width);
+        height = height.min(max_height);
+    }
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    let _ = window.set_position(tauri::PhysicalPosition::new(state.x, state.y));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
@@ -419,12 +498,31 @@ fn main() {
                 Err(_) => spicylab_engine::default_project_path(),
             };
             apply_title(app.handle(), &path);
-            if let (Some((width, height)), Some(window)) = (
-                size_arg(&std::env::args().collect::<Vec<_>>()),
-                app.get_webview_window("main"),
-            ) {
-                let _ = window.unmaximize();
-                let _ = window.set_size(tauri::LogicalSize::new(width, height));
+            if let Some(window) = app.get_webview_window("main") {
+                match size_arg(&std::env::args().collect::<Vec<_>>()) {
+                    Some((width, height)) => {
+                        // --window-size is the proof path: take it as given.
+                        let _ = window.unmaximize();
+                        let _ = window.set_size(tauri::LogicalSize::new(width, height));
+                    }
+                    None => restore_window(app.handle(), &window),
+                }
+                let handle = app.handle().clone();
+                let last_saved = std::sync::Arc::new(std::sync::Mutex::new(
+                    std::time::Instant::now() - std::time::Duration::from_secs(5),
+                ));
+                window.on_window_event(move |event| match event {
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+                        // Remember the shape while he works, at most twice a second.
+                        let mut last = last_saved.lock().unwrap();
+                        if last.elapsed() >= std::time::Duration::from_millis(500) {
+                            *last = std::time::Instant::now();
+                            save_window_state(&handle);
+                        }
+                    }
+                    tauri::WindowEvent::CloseRequested { .. } => save_window_state(&handle),
+                    _ => {}
+                });
             }
             Ok(())
         })
