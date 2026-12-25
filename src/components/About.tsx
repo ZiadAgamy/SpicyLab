@@ -4,6 +4,8 @@ import { ACTION_WEIGHT } from "../lib/icons";
 import barlowOfl from "../assets/fonts/OFL-Barlow.txt?raw";
 import barlowCondensedOfl from "../assets/fonts/OFL-BarlowCondensed.txt?raw";
 import jetbrainsOfl from "../assets/fonts/OFL-JetBrainsMono.txt?raw";
+import lgpl3 from "../assets/licenses/lgpl-3.0.txt?raw";
+import fdkNotice from "../assets/licenses/fdk-aac-notice.txt?raw";
 
 type Props = {
   open: boolean;
@@ -51,6 +53,28 @@ export default function About({ open, onClose }: Props) {
               <pre className="modal-licence">{face.licence}</pre>
             </details>
           ))}
+
+          <p className="modal-heading">Codecs</p>
+          <p className="modal-text">
+            Export uses third-party encoders. LAME is shipped as a shared library under the GNU
+            Lesser General Public License 3.0, so it can be replaced and relinked. The AAC encoder
+            is the FDK AAC codec, used under the Fraunhofer licence, whose notice is reproduced
+            below; its source is available on request from the address in that notice.
+          </p>
+
+          <details className="modal-face">
+            <summary>
+              LAME (MP3) <span>LGPL-3.0</span>
+            </summary>
+            <pre className="modal-licence">{lgpl3}</pre>
+          </details>
+
+          <details className="modal-face">
+            <summary>
+              FDK AAC (M4A) <span>Fraunhofer licence</span>
+            </summary>
+            <pre className="modal-licence">{fdkNotice}</pre>
+          </details>
         </div>
       </div>
     </div>
