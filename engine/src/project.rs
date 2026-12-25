@@ -151,6 +151,28 @@ impl Default for Track {
     }
 }
 
+/// One note inside a MIDI clip.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Note {
+    pub id: String,
+    /// MIDI note number, 60 is C4.
+    pub pitch: u8,
+    /// Beats from the clip start.
+    pub start: f64,
+    /// Held length in beats.
+    pub length: f64,
+    #[serde(default = "default_velocity")]
+    pub velocity: f32,
+}
+
+fn default_velocity() -> f32 {
+    0.8
+}
+
+fn default_clip_kind() -> String {
+    "audio".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Clip {
     pub id: String,
@@ -164,6 +186,14 @@ pub struct Clip {
     /// Playable length in seconds (after trimming).
     pub duration_sec: f64,
     pub gain: f32,
+    /// "audio" plays a media file, "midi" plays the notes below.
+    #[serde(default = "default_clip_kind")]
+    pub kind: String,
+    /// Length in beats. MIDI clips are measured in beats, audio in seconds.
+    #[serde(default)]
+    pub length_beats: f64,
+    #[serde(default)]
+    pub notes: Vec<Note>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -514,6 +514,9 @@ input {
   display: flex;
   gap: 4px;
   flex: 0 0 auto;
+  /* the row tools sit in this space on hover; reserving it keeps the name
+     from shrinking every time the pointer crosses the row */
+  margin-right: 52px;
 }
 .trow .ms button {
   width: 20px;
@@ -586,10 +589,7 @@ input {
 .trow.sel .tools {
   opacity: 1;
 }
-.trow:hover .ms,
-.trow.sel .ms {
-  margin-right: 52px;
-}
+
 .tiny {
   width: 18px;
   height: 18px;
@@ -1854,7 +1854,11 @@ input {
   color: var(--txt);
 }
 
-.abtn.on:hover:not(:disabled),
+.abtn.on:hover:not(:disabled) {
+  /* a selected control keeps its fill; hovering only lifts it a touch, so a
+     bone-filled toolbar button never turns into dark text on a dark wash */
+  filter: brightness(1.14);
+}
 .export-fmt.on:hover:not(:disabled) {
   border-color: var(--st-sel-line);
   background: var(--st-sel-fill-hover);
@@ -2020,4 +2024,180 @@ input {
   .top .proj {
     display: none;
   }
+}
+
+/* ================= piano roll ================= */
+.dock.dock-tall {
+  height: 366px;
+  flex: 0 1 366px;
+}
+
+.proll {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.proll-head {
+  flex: 0 0 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line2);
+  background: var(--arr-bg);
+}
+.proll-title {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--bone);
+  white-space: nowrap;
+}
+.proll-meta {
+  font-size: 9.5px;
+  color: var(--txt3);
+  white-space: nowrap;
+}
+.proll-hint {
+  margin-left: auto;
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  color: var(--txt3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.proll-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: #131211;
+}
+.proll-inner {
+  display: flex;
+  align-items: flex-start;
+  min-width: 100%;
+}
+.proll-keys {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  flex: 0 0 auto;
+  background: #171614;
+  border-right: 1px solid var(--line2);
+}
+.proll-key {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 6px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #26231f;
+  background: #ded7c9;
+}
+.proll-key.black {
+  background: #24221e;
+}
+.proll-key-name {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.02em;
+  color: #3a3630;
+}
+.proll-key.black .proll-key-name {
+  color: #8a857c;
+}
+.proll-grid {
+  position: relative;
+  flex: 0 0 auto;
+  cursor: crosshair;
+}
+.proll-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  border-bottom: 1px solid rgba(240, 236, 229, 0.035);
+  pointer-events: none;
+}
+.proll-row.black {
+  background: rgba(240, 236, 229, 0.022);
+}
+.proll-row.octave {
+  border-bottom-color: rgba(240, 236, 229, 0.1);
+}
+.proll-beat {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(240, 236, 229, 0.05);
+  pointer-events: none;
+}
+.proll-beat.bar {
+  background: rgba(240, 236, 229, 0.14);
+}
+.proll-note {
+  position: absolute;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+}
+.proll-note.sel {
+  box-shadow: inset 0 0 0 1px #fff, 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.proll-grip {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+.proll-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--red);
+  pointer-events: none;
+}
+.proll-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--txt3);
+  pointer-events: none;
+}
+
+/* the notes of a MIDI clip, drawn small on the lane */
+.clip-midi {
+  position: relative;
+  margin-left: 9px;
+  overflow: hidden;
+}
+.clip-midi i {
+  position: absolute;
+  border-radius: 1px;
+  opacity: 0.9;
+}
+.clip-midi.empty {
+  display: grid;
+  place-items: center;
+}
+.clip-midi.empty span {
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--txt3);
 }

@@ -9,7 +9,7 @@ import {
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { TransportState } from "../lib/api";
 import type { Clip, Project, SnapMode, Track } from "../lib/types";
-import { BEATS_PER_BAR, projectEndBeat, snapBeat } from "../lib/types";
+import { BEATS_PER_BAR, clipLengthBeats, isMidiClip, projectEndBeat, snapBeat } from "../lib/types";
 import { anchorScrollLeft, beatUnderPointer, zoomFromWheel } from "../lib/zoom";
 import Waveform from "./Waveform";
 
@@ -38,6 +38,7 @@ type Props = {
     trim: { startBeat: number; offsetSec: number; durationSec: number }
   ) => void;
   onDropFiles: (paths: string[], trackId: string | null, beat: number) => void;
+  onCreateMidi: (trackId: string, beat: number) => void;
   onZoom: (pxPerBeat: number) => void;
 };
 
@@ -45,6 +46,58 @@ function positionLabel(startBeat: number): string {
   const bar = Math.floor(startBeat / BEATS_PER_BAR) + 1;
   const beat = Math.floor(startBeat % BEATS_PER_BAR) + 1;
   return `${bar}.${beat}`;
+}
+
+/** The notes of a MIDI clip, drawn small enough to read on the lane. */
+function MidiPreview({
+  clip,
+  lengthBeats,
+  width,
+  height,
+  color,
+}: {
+  clip: Clip;
+  lengthBeats: number;
+  width: number;
+  height: number;
+  color: string;
+}) {
+  const notes = clip.notes ?? [];
+  if (notes.length === 0) {
+    return (
+      <div className="clip-midi empty" style={{ width, height }}>
+        <span>no notes yet</span>
+      </div>
+    );
+  }
+  let low = 127;
+  let high = 0;
+  for (const note of notes) {
+    low = Math.min(low, note.pitch);
+    high = Math.max(high, note.pitch);
+  }
+  const span = Math.max(1, high - low);
+  return (
+    <div className="clip-midi" style={{ width, height }}>
+      {notes.map((note) => {
+        const top = ((high - note.pitch) / span) * (height - 3);
+        const left = (note.start / lengthBeats) * width;
+        const w = Math.max(1.5, (note.length / lengthBeats) * width);
+        return (
+          <i
+            key={note.id}
+            style={{
+              top,
+              left,
+              width: w,
+              height: Math.max(2, Math.min(4, height / (span + 1))),
+              background: color,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
 }
 
 export default function Arrangement({
@@ -60,6 +113,7 @@ export default function Arrangement({
   onMoveClip,
   onTrimClip,
   onDropFiles,
+  onCreateMidi,
   onZoom,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -331,6 +385,15 @@ export default function Arrangement({
                   onSelectTrack(track.id);
                   onSeek(snapBeat(beatAt(event.clientX), snap));
                 }}
+                onDoubleClick={(event) => {
+                  if (track.kind !== "instrument") return;
+                  onCreateMidi(track.id, snapBeat(beatAt(event.clientX), snap));
+                }}
+                title={
+                  track.kind === "instrument"
+                    ? "Double-click an empty spot to write a MIDI clip"
+                    : undefined
+                }
               >
                 {project.clips
                   .filter((clip) => clip.track_id === track.id)
@@ -339,7 +402,11 @@ export default function Arrangement({
                     const start = live ? live.start : clip.start_beat;
                     const offset = live ? live.offset : clip.source_offset_sec;
                     const duration = live ? live.duration : clip.duration_sec;
-                    const width = Math.max(10, (duration / secPerBeat) * pxPerBeat);
+                    const midi = isMidiClip(clip);
+                    const lengthBeats = midi
+                      ? Math.max(0.25, live ? duration / secPerBeat : clipLengthBeats(clip, tempo))
+                      : duration / secPerBeat;
+                    const width = Math.max(10, lengthBeats * pxPerBeat);
                     const asset = project.media.find((item) => item.id === clip.media_id);
                     return (
                       <div
@@ -355,13 +422,23 @@ export default function Arrangement({
                           <span>{clip.name}</span>
                           <span className="cpos num">{positionLabel(start)}</span>
                         </div>
-                        <Waveform
-                          asset={asset}
-                          clip={{ ...clip, source_offset_sec: offset, duration_sec: duration }}
-                          width={Math.max(1, width - 9)}
-                          height={waveHeight}
-                          color="#c6b8a6"
-                        />
+                        {midi ? (
+                          <MidiPreview
+                            clip={clip}
+                            lengthBeats={lengthBeats}
+                            width={Math.max(1, width - 9)}
+                            height={waveHeight}
+                            color={track.color}
+                          />
+                        ) : (
+                          <Waveform
+                            asset={asset}
+                            clip={{ ...clip, source_offset_sec: offset, duration_sec: duration }}
+                            width={Math.max(1, width - 9)}
+                            height={waveHeight}
+                            color="#c6b8a6"
+                          />
+                        )}
                         {asset?.missing && <span className="clip-state">sample missing</span>}
                         {!asset?.missing && asset?.changed && (
                           <span className="clip-state">sample changed</span>

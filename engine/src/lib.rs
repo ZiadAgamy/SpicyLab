@@ -115,6 +115,14 @@ struct PlayClip {
     gain: f32,
 }
 
+/// One note of a MIDI clip, already placed on the timeline in beats.
+struct PlayNote {
+    start_beat: f64,
+    end_beat: f64,
+    note: u8,
+    vel: f32,
+}
+
 #[derive(Clone)]
 struct SynthSettings {
     wave: u8,
@@ -134,6 +142,7 @@ struct TrackPlan {
     delay: Option<(f32, f32, f32)>,
     synth: Option<SynthSettings>,
     clips: Vec<PlayClip>,
+    notes: Vec<PlayNote>,
 }
 
 struct Snapshot {
@@ -164,6 +173,7 @@ struct Voice {
     freq: f32,
     phase: f32,
     env: f32,
+    vel: f32,
     stage: Stage,
     gate: bool,
 }
@@ -175,6 +185,7 @@ impl Voice {
             freq: 0.0,
             phase: 0.0,
             env: 0.0,
+            vel: 1.0,
             stage: Stage::Idle,
             gate: false,
         }
@@ -227,6 +238,9 @@ struct TrackDsp {
     delay: Vec<f32>,
     delay_pos: usize,
     voices: Vec<Voice>,
+    /// Which pitches a scheduled MIDI note is currently holding down, so the
+    /// sequencer sends each note on and note off exactly once.
+    gate: [bool; 128],
 }
 
 impl TrackDsp {
@@ -236,10 +250,11 @@ impl TrackDsp {
             delay: vec![0.0; (DELAY_SECONDS * sample_rate as f32) as usize],
             delay_pos: 0,
             voices: (0..MAX_VOICES).map(|_| Voice::idle()).collect(),
+            gate: [false; 128],
         }
     }
 
-    fn note_on(&mut self, note: u8, freq: f32) {
+    fn note_on(&mut self, note: u8, freq: f32, vel: f32) {
         let slot = self
             .voices
             .iter()
@@ -261,6 +276,7 @@ impl TrackDsp {
         voice.freq = freq;
         voice.phase = 0.0;
         voice.env = 0.0;
+        voice.vel = vel.clamp(0.0, 1.0);
         voice.stage = Stage::Attack;
         voice.gate = true;
     }
@@ -268,6 +284,16 @@ impl TrackDsp {
     fn note_off(&mut self, note: u8) {
         for voice in self.voices.iter_mut() {
             if voice.note == note && voice.gate {
+                voice.gate = false;
+                voice.stage = Stage::Release;
+            }
+        }
+    }
+
+    /// Release every voice, used when the transport stops under a MIDI note.
+    fn note_off_all(&mut self) {
+        for voice in self.voices.iter_mut() {
+            if voice.stage != Stage::Idle {
                 voice.gate = false;
                 voice.stage = Stage::Release;
             }
@@ -1067,6 +1093,38 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         Vec::new()
     };
 
+    let mut notes: Vec<PlayNote> = Vec::new();
+    if audible {
+        for clip in project.clips.iter().filter(|clip| clip.track_id == track.id) {
+            if clip.kind != "midi" {
+                continue;
+            }
+            let clip_len = if clip.length_beats > 0.0 {
+                clip.length_beats
+            } else {
+                clip.duration_sec * project.tempo / 60.0
+            };
+            for note in &clip.notes {
+                let start = clip.start_beat + note.start.max(0.0);
+                let end = (start + note.length.max(0.01)).min(clip.start_beat + clip_len);
+                if end <= start {
+                    continue;
+                }
+                notes.push(PlayNote {
+                    start_beat: start,
+                    end_beat: end,
+                    note: note.pitch.min(127),
+                    vel: note.velocity.clamp(0.0, 1.0),
+                });
+            }
+        }
+        notes.sort_by(|a, b| {
+            a.start_beat
+                .partial_cmp(&b.start_beat)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+
     let synth = if audible && track.kind == "instrument" {
         Some(SynthSettings {
             wave: match track.synth.wave.as_str() {
@@ -1104,6 +1162,7 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         },
         synth,
         clips,
+        notes,
     }
 }
 
@@ -1336,10 +1395,37 @@ fn mix_tracks(
                 for sample in mono.iter_mut() {
                     *sample = 0.0;
                 }
+                if !playing {
+                    // nothing is playing: let go of every scheduled note
+                    let mut any = false;
+                    for slot in dsp.gate.iter_mut() {
+                        if *slot {
+                            *slot = false;
+                            any = true;
+                        }
+                    }
+                    if any {
+                        dsp.note_off_all();
+                    }
+                }
                 if playing {
                     for (index, sample) in mono.iter_mut().enumerate() {
                         let beat = anchor_beats
                             + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
+                        for note in &plan.notes {
+                            let held = beat >= note.start_beat && beat < note.end_beat;
+                            let slot = note.note as usize;
+                            if held != dsp.gate[slot] {
+                                dsp.gate[slot] = held;
+                                if held {
+                                    let freq =
+                                        440.0 * 2f32.powf((note.note as f32 - 69.0) / 12.0);
+                                    dsp.note_on(note.note, freq, note.vel);
+                                } else {
+                                    dsp.note_off(note.note);
+                                }
+                            }
+                        }
                         for clip in &plan.clips {
                             if beat >= clip.start_beat && beat < clip.end_beat {
                                 if let Some(audio) = snapshot.media.get(&clip.media_id) {
@@ -1413,7 +1499,7 @@ fn mix_tracks(
                             if voice.phase >= 1.0 {
                                 voice.phase -= 1.0;
                             }
-                            voice_sum += wave * voice.env;
+                            voice_sum += wave * voice.env * voice.vel;
                         }
                         *sample += voice_sum * synth.gain * 0.35;
                     }
@@ -1529,7 +1615,7 @@ where
                         if event.on {
                             let freq = 440.0
                                 * 2f32.powf((event.note as f32 - 69.0) / 12.0);
-                            entry.note_on(event.note, freq);
+                            entry.note_on(event.note, freq, 1.0);
                         } else {
                             entry.note_off(event.note);
                         }

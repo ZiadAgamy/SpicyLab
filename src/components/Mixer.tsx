@@ -1,17 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import * as api from "../lib/api";
 import { PianoKeys, SlidersHorizontal } from "@phosphor-icons/react";
-import type { Project, Track } from "../lib/types";
+import type { Clip, Note, Project, SnapMode, Track } from "../lib/types";
 import { trackColor } from "../lib/colors";
 import { ACTION_WEIGHT } from "../lib/icons";
 import { Fader, Slider } from "./Controls";
 import InstrumentPanel from "./InstrumentPanel";
+import PianoRoll from "./PianoRoll";
+
+export type DockTab = "mixer" | "keys" | "piano";
 
 type Props = {
   project: Project;
   selectedTrack: string | null;
   meters: Record<string, number>;
   masterDb: number;
+  tab: DockTab;
+  onTab: (tab: DockTab) => void;
+  /** The MIDI clip the piano roll is editing, when one is selected. */
+  pianoClip: Clip | null;
+  pianoTrack: Track | null;
+  playheadBeat: number;
+  pxPerBeat: number;
+  snap: SnapMode;
+  onNotes: (clipId: string, notes: Note[]) => void;
   onSelectTrack: (id: string) => void;
   onUpdateTrack: (id: string, patch: Partial<Track>) => void;
   onMasterGain: (gain: number) => void;
@@ -73,19 +85,27 @@ export default function Mixer({
   selectedTrack,
   meters,
   masterDb,
+  tab,
+  onTab,
+  pianoClip,
+  pianoTrack,
+  playheadBeat,
+  pxPerBeat,
+  snap,
+  onNotes,
   onSelectTrack,
   onUpdateTrack,
   onMasterGain,
   onNoteOn,
   onNoteOff,
 }: Props) {
-  const [tab, setTab] = useState<"mixer" | "keys">("mixer");
+  const setTab = onTab;
   const selected = project.tracks.find((track) => track.id === selectedTrack) ?? null;
   const instrument = selected && selected.kind === "instrument" ? selected : null;
 
   useEffect(() => {
     if (!instrument && tab === "keys") setTab("mixer");
-  }, [instrument, tab]);
+  }, [instrument, tab, setTab]);
 
   // --tab instrument opens the dock on the keyboard once a track is selected
   const askedTab = useRef(false);
@@ -101,7 +121,7 @@ export default function Mixer({
   }, [instrument]);
 
   return (
-    <section className="dock">
+    <section className={`dock${tab === "piano" ? " dock-tall" : ""}`}>
       <div className="dhead">
         <button
           className={`dock-tab${tab === "mixer" ? " on" : ""}`}
@@ -119,7 +139,17 @@ export default function Mixer({
           <PianoKeys size={13} weight={ACTION_WEIGHT} />
           Instrument
         </button>
-        <button className="dock-tab" disabled title="Piano roll is not built yet">
+        <button
+          className={`dock-tab${tab === "piano" ? " on" : ""}`}
+          onClick={() => setTab("piano")}
+          disabled={!pianoClip}
+          title={
+            pianoClip
+              ? "Edit the selected MIDI clip"
+              : "Select a MIDI clip to open the piano roll"
+          }
+        >
+          <PianoKeys size={13} weight={ACTION_WEIGHT} />
           Piano roll
         </button>
         <button className="dock-tab" disabled title="Browser is not built yet">
@@ -176,6 +206,18 @@ export default function Mixer({
             })()}
           </div>
           </div>
+        )}
+
+        {tab === "piano" && pianoClip && pianoTrack && (
+          <PianoRoll
+            clip={pianoClip}
+            track={pianoTrack}
+            tempo={project.tempo}
+            pxPerBeat={pxPerBeat}
+            snap={snap}
+            playheadBeat={playheadBeat}
+            onNotes={(notes) => onNotes(pianoClip.id, notes)}
+          />
         )}
 
         {tab === "mixer" && (

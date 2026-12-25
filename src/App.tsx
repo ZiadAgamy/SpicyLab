@@ -2,8 +2,23 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import * as api from "./lib/api";
 import type { EngineStatus, TransportState } from "./lib/api";
-import type { Clip, MediaAsset, Project, SnapMode, Track, TrackKind } from "./lib/types";
-import { TRACK_COLORS, clipLengthBeats, newId, projectEndBeat, snapBeat } from "./lib/types";
+import type {
+  Clip,
+  MediaAsset,
+  Note,
+  Project,
+  SnapMode,
+  Track,
+  TrackKind,
+} from "./lib/types";
+import {
+  TRACK_COLORS,
+  clipLengthBeats,
+  isMidiClip,
+  newId,
+  projectEndBeat,
+  snapBeat,
+} from "./lib/types";
 import { History } from "./lib/history";
 import TopBar from "./components/TopBar";
 import TrackHeaders from "./components/TrackHeaders";
@@ -12,6 +27,7 @@ import Toolbar from "./components/Toolbar";
 import About from "./components/About";
 import Export from "./components/Export";
 import Mixer from "./components/Mixer";
+import type { DockTab } from "./components/Mixer";
 import Splash from "./components/Splash";
 import StatusBar from "./components/StatusBar";
 
@@ -55,6 +71,7 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
+  const [dockTab, setDockTab] = useState<DockTab>("mixer");
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
   const [pxPerBeat, setPxPerBeat] = useState(16);
   const [snap, setSnap] = useState<SnapMode>("bar");
@@ -576,6 +593,9 @@ export default function App() {
                 start_beat: trim.startBeat,
                 source_offset_sec: Math.max(0, trim.offsetSec),
                 duration_sec: Math.max(0.05, trim.durationSec),
+                ...(isMidiClip(c)
+                  ? { length_beats: (Math.max(0.05, trim.durationSec) * p.tempo) / 60 }
+                  : {}),
               }
             : c
         ),
@@ -625,6 +645,47 @@ export default function App() {
     mutate((prev) => ({ ...prev, clips: [...prev.clips, copy] }));
     setSelectedClip(copy.id);
   }, [mutate, snap, transport?.beats]);
+
+  /** Double-clicking an instrument lane writes a new one-bar MIDI clip there. */
+  const createMidiClip = useCallback(
+    (trackId: string, atBeat: number) => {
+      const p = projectRef.current;
+      if (!p) return;
+      const track = p.tracks.find((item) => item.id === trackId);
+      if (!track || track.kind !== "instrument") return;
+      const lengthBeats = 4;
+      const clip: Clip = {
+        id: newId("clip"),
+        track_id: trackId,
+        media_id: "",
+        name: "MIDI",
+        start_beat: Math.max(0, snapBeat(atBeat, snap)),
+        source_offset_sec: 0,
+        duration_sec: (lengthBeats * 60) / p.tempo,
+        gain: 1,
+        kind: "midi",
+        length_beats: lengthBeats,
+        notes: [],
+      };
+      mutate((prev) => ({ ...prev, clips: [...prev.clips, clip] }));
+      setSelectedTrack(trackId);
+      setSelectedClip(clip.id);
+      setDockTab("piano");
+      flashNotice("New MIDI clip: click the piano roll grid to write notes");
+    },
+    [mutate, snap, flashNotice]
+  );
+
+  /** Replace the notes of one MIDI clip. */
+  const updateNotes = useCallback(
+    (clipId: string, notes: Note[]) => {
+      mutate((p) => ({
+        ...p,
+        clips: p.clips.map((clip) => (clip.id === clipId ? { ...clip, notes } : clip)),
+      }));
+    },
+    [mutate]
+  );
 
   // Keyboard: space plays and stops, delete removes the selected clip,
   // Ctrl+C / Ctrl+V copy and paste it, Ctrl+Z / Ctrl+Shift+Z walk the history.
@@ -691,6 +752,41 @@ export default function App() {
     const relative = beats - clip.start_beat;
     if (relative <= 0.05 || relative >= lengthBeats - 0.05) return;
     const secPerBeat = 60 / p.tempo;
+    if (isMidiClip(clip)) {
+      const notes = clip.notes ?? [];
+      const leftNotes: Note[] = [];
+      const rightNotes: Note[] = [];
+      for (const note of notes) {
+        if (note.start < relative) {
+          leftNotes.push({
+            ...note,
+            length: Math.min(note.length, relative - note.start),
+          });
+        } else {
+          rightNotes.push({ ...note, id: newId("note"), start: note.start - relative });
+        }
+      }
+      const leftMidi: Clip = {
+        ...clip,
+        duration_sec: relative * secPerBeat,
+        length_beats: relative,
+        notes: leftNotes,
+      };
+      const rightMidi: Clip = {
+        ...clip,
+        id: newId("clip"),
+        start_beat: clip.start_beat + relative,
+        duration_sec: (lengthBeats - relative) * secPerBeat,
+        length_beats: lengthBeats - relative,
+        notes: rightNotes,
+      };
+      mutate((prev) => ({
+        ...prev,
+        clips: prev.clips.flatMap((c) => (c.id === clip.id ? [leftMidi, rightMidi] : [c])),
+      }));
+      setSelectedClip(rightMidi.id);
+      return;
+    }
     const left: Clip = { ...clip, duration_sec: relative * secPerBeat };
     const right: Clip = {
       ...clip,
@@ -1111,6 +1207,13 @@ export default function App() {
     return <Splash visible error={null} />;
   }
 
+  const pianoClip = project
+    ? project.clips.find((clip) => clip.id === selectedClip && isMidiClip(clip)) ?? null
+    : null;
+  const pianoTrack = pianoClip
+    ? project?.tracks.find((track) => track.id === pianoClip.track_id) ?? null
+    : null;
+
   return (
     <div className="app">
       <Splash visible={!ready} error={null} />
@@ -1196,6 +1299,7 @@ export default function App() {
           onMoveClip={moveClip}
           onTrimClip={trimClip}
           onDropFiles={dropFiles}
+          onCreateMidi={createMidiClip}
         />
       </main>
       <Mixer
@@ -1203,6 +1307,14 @@ export default function App() {
         selectedTrack={selectedTrack}
         meters={meters}
         masterDb={masterDb}
+        tab={dockTab}
+        onTab={setDockTab}
+        pianoClip={pianoClip}
+        pianoTrack={pianoTrack}
+        playheadBeat={transport?.beats ?? 0}
+        pxPerBeat={pxPerBeat}
+        snap={snap}
+        onNotes={updateNotes}
         onSelectTrack={setSelectedTrack}
         onUpdateTrack={updateTrack}
         onMasterGain={setMasterGain}

@@ -337,6 +337,9 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
         source_offset_sec: 0.0,
         duration_sec: duration,
         gain: 1.0,
+        kind: "audio".to_string(),
+        length_beats: 0.0,
+        notes: Vec::new(),
     });
     project.media.push(asset);
     if let Err(error) = engine.set_project(project) {

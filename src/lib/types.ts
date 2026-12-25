@@ -38,6 +38,18 @@ export type Track = {
   synth: SynthSettings;
 };
 
+/** One note in a MIDI clip. `start` and `length` are in beats. */
+export type Note = {
+  id: string;
+  /** MIDI note number: 60 is C4. */
+  pitch: number;
+  start: number;
+  length: number;
+  velocity: number;
+};
+
+export type ClipKind = "audio" | "midi";
+
 export type Clip = {
   id: string;
   track_id: string;
@@ -47,6 +59,11 @@ export type Clip = {
   source_offset_sec: number;
   duration_sec: number;
   gain: number;
+  /** Missing on older projects, which are all audio. */
+  kind?: ClipKind;
+  /** MIDI clips are measured in beats; audio clips in seconds. */
+  length_beats?: number;
+  notes?: Note[];
 };
 
 export type MediaAsset = {
@@ -82,8 +99,27 @@ export function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
 }
 
+export function isMidiClip(clip: Clip): boolean {
+  return clip.kind === "midi";
+}
+
 export function clipLengthBeats(clip: Clip, tempo: number): number {
+  if (isMidiClip(clip) && clip.length_beats) return clip.length_beats;
   return (clip.duration_sec * tempo) / 60;
+}
+
+/** The step a click snaps to, in beats. Off means no snapping at all. */
+export function snapStep(mode: SnapMode): number {
+  if (mode === "off") return 0;
+  return mode === "bar" ? 1 : 0.5;
+}
+
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/** MIDI note number to the name it is played as (60 is C4). */
+export function noteName(note: number): string {
+  const pitch = Math.max(0, Math.min(127, Math.round(note)));
+  return `${NOTE_NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
 }
 
 export function clipEndBeat(clip: Clip, tempo: number): number {
