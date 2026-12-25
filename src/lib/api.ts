@@ -30,6 +30,7 @@ export type TransportState = {
 export const engineStatus = () => invoke<EngineStatus>("engine_status");
 export const transportState = () => invoke<TransportState>("transport_state");
 export const play = () => invoke<TransportState>("transport_play");
+export const pause = () => invoke<TransportState>("transport_pause");
 export const stop = () => invoke<TransportState>("transport_stop");
 export const seek = (beats: number) => invoke<TransportState>("seek", { beats });
 export const setTempo = (bpm: number) => invoke<TransportState>("set_tempo", { bpm });

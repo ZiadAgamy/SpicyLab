@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { DotsThree, FloppyDisk, Play, Record, Stop, UploadSimple } from "@phosphor-icons/react";
+import {
+  DotsThree,
+  FloppyDisk,
+  Pause,
+  Play,
+  Record,
+  SkipBack,
+  SkipForward,
+  Stop,
+  UploadSimple,
+} from "@phosphor-icons/react";
 import pepper from "../assets/pepper.png";
 import { APP_VERSION } from "../lib/version";
 import type { TransportState } from "../lib/api";
@@ -13,6 +23,8 @@ type Props = {
   meterDb: number;
   onPlay: () => void;
   onStop: () => void;
+  onPrev: () => void;
+  onNext: () => void;
   onTempo: (bpm: number) => void;
   onImport: () => void;
   onSave: () => void;
@@ -51,6 +63,8 @@ export default function TopBar({
   meterDb,
   onPlay,
   onStop,
+  onPrev,
+  onNext,
   onTempo,
   onImport,
   onSave,
@@ -109,15 +123,31 @@ export default function TopBar({
 
       <div className="tr">
         <button
-          className={`tb${playing ? " play" : ""}`}
-          onClick={onPlay}
-          title="Play: starts the audio engine"
-          aria-label="Play"
+          className="tb"
+          onClick={onPrev}
+          title="Back to the start of the arrangement"
+          aria-label="Back to start"
         >
-          <Play size={15} weight={stateWeight(playing)} />
+          <SkipBack size={13} weight="regular" />
+        </button>
+        <button
+          className={`tb play${playing ? " on" : ""}`}
+          onClick={onPlay}
+          title={playing ? "Pause: stops the clock where it is" : "Play from the playhead"}
+          aria-label={playing ? "Pause" : "Play"}
+        >
+          {playing ? <Pause size={14} weight="fill" /> : <Play size={15} weight="regular" />}
         </button>
         <button className="tb" onClick={onStop} title="Stop: returns the playhead to the start" aria-label="Stop">
           <Stop size={13} weight="regular" />
+        </button>
+        <button
+          className="tb"
+          onClick={onNext}
+          title="To the end of the arrangement"
+          aria-label="To end"
+        >
+          <SkipForward size={13} weight="regular" />
         </button>
         <button
           className={`tb rec${recording ? " on" : ""}`}

@@ -40,6 +40,13 @@ fn transport_play(state: State<'_, AppState>) -> Result<TransportState, String> 
 }
 
 #[tauri::command]
+fn transport_pause(state: State<'_, AppState>) -> Result<TransportState, String> {
+    let engine = state.engine()?;
+    engine.pause();
+    Ok(engine.state())
+}
+
+#[tauri::command]
 fn transport_stop(state: State<'_, AppState>) -> Result<TransportState, String> {
     let engine = state.engine()?;
     engine.stop();
@@ -333,6 +340,7 @@ fn main() {
             engine_status,
             transport_state,
             transport_play,
+            transport_pause,
             transport_stop,
             seek,
             set_tempo,

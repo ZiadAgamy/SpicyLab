@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import * as api from "./lib/api";
 import type { EngineStatus, TransportState } from "./lib/api";
 import type { Clip, MediaAsset, Project, SnapMode, Track, TrackKind } from "./lib/types";
-import { TRACK_COLORS, clipLengthBeats, newId, snapBeat } from "./lib/types";
+import { TRACK_COLORS, clipLengthBeats, newId, projectEndBeat, snapBeat } from "./lib/types";
 import TopBar from "./components/TopBar";
 import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
@@ -267,12 +267,29 @@ export default function App() {
 
   const onPlay = useCallback(async () => {
     try {
-      setTransport(await api.play());
+      setTransport(transport?.playing ? await api.pause() : await api.play());
       setError(null);
     } catch (e) {
       setError(String(e));
     }
+  }, [transport?.playing]);
+
+  const onPrev = useCallback(async () => {
+    try {
+      setTransport(await api.seek(0));
+    } catch (e) {
+      setError(String(e));
+    }
   }, []);
+
+  const onNext = useCallback(async () => {
+    if (!project) return;
+    try {
+      setTransport(await api.seek(projectEndBeat(project)));
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [project]);
 
   const onStop = useCallback(async () => {
     try {
@@ -679,6 +696,8 @@ export default function App() {
         meterDb={meterDb}
         onPlay={onPlay}
         onStop={onStop}
+        onPrev={onPrev}
+        onNext={onNext}
         onTempo={onTempo}
         onImport={importClick}
         onSave={saveNow}

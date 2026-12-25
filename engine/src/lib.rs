@@ -599,6 +599,18 @@ impl EngineHandle {
         self.shared.playing.store(true, Ordering::Relaxed);
     }
 
+    /// Stop the clock but keep the playhead where it is.
+    pub fn pause(&self) {
+        self.shared.playing.store(false, Ordering::Relaxed);
+        if let Ok(mut notes) = self.shared.notes.lock() {
+            notes.push(NoteEvent {
+                track_id: String::new(),
+                note: 255,
+                on: false,
+            });
+        }
+    }
+
     pub fn stop(&self) {
         self.shared.playing.store(false, Ordering::Relaxed);
         // release any held notes
