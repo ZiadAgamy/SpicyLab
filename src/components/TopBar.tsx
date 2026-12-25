@@ -1,3 +1,4 @@
+import { DotsThree } from "@phosphor-icons/react";
 import pepper from "../assets/pepper.png";
 import { APP_VERSION } from "../lib/version";
 
@@ -10,7 +11,7 @@ export default function TopBar({ projectName, saveState }: Props) {
   return (
     <header className="topbar">
       <div className="brand">
-        <img className="brand-logo" src={pepper} alt="" width={24} height={24} />
+        <img className="brand-logo" src={pepper} alt="" />
         <div className="brand-text">
           <span className="brand-name">SpicyLab</span>
           <span className="brand-version">v{APP_VERSION}</span>
@@ -30,7 +31,7 @@ export default function TopBar({ projectName, saveState }: Props) {
           Save
         </button>
         <button className="btn ghost icon" disabled title="Project menu arrives in a later phase">
-          ⋯
+          <DotsThree size={18} weight="regular" />
         </button>
       </div>
     </header>

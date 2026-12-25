@@ -10,6 +10,7 @@ export type EngineStatus = {
   headless: boolean;
   paced_by: string;
   alsa_conf: string | null;
+  error: string | null;
 };
 
 export type TransportState = {

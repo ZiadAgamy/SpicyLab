@@ -42,6 +42,8 @@ pub struct EngineStatus {
     pub headless: bool,
     pub paced_by: String,
     pub alsa_conf: Option<String>,
+    /// Set when no device could be opened; the app still runs.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -275,39 +277,109 @@ struct Shared {
     notes: Mutex<Vec<NoteEvent>>,
 }
 
+impl Shared {
+    fn new(sample_rate: u32, channels: u16) -> Self {
+        Self {
+            playing: AtomicBool::new(false),
+            test_tone: AtomicBool::new(false),
+            software_paced: AtomicBool::new(false),
+            stream_frames: AtomicU64::new(0),
+            play_frames: AtomicU64::new(0),
+            period_frames: AtomicU32::new(0),
+            peak_bits: AtomicU32::new(0),
+            master_gain_bits: AtomicU32::new(1.0f32.to_bits()),
+            sample_rate,
+            channels,
+            stream_start: Mutex::new(None),
+            clock: Mutex::new(Clock {
+                bpm: 120.0,
+                anchor_frames: 0,
+                anchor_beats: 0.0,
+            }),
+            snapshot: Mutex::new(Arc::new(Snapshot::empty())),
+            media: Mutex::new(HashMap::new()),
+            dsp: Mutex::new(HashMap::new()),
+            meters: Mutex::new(HashMap::new()),
+            master_peak: Mutex::new(0.0),
+            notes: Mutex::new(Vec::new()),
+        }
+    }
+}
+
 pub struct Engine {
     shared: Arc<Shared>,
-    _stream: cpal::Stream,
+    _stream: Option<cpal::Stream>,
     status: EngineStatus,
 }
 
 impl Engine {
     /// Open the output device.
     ///
-    /// A real device is used whenever one is present: hardware in `/dev/snd`,
-    /// or a running pulse/pipewire server. Only when neither exists does the
-    /// engine point ALSA at the bundled null-sink config.
+    /// The system default device is probed in a child process first (opening the
+    /// ALSA "default" PCM can leave the plugin in a failed state, so the probe
+    /// must not share a process with the engine). If it really works the system
+    /// configuration is left alone; otherwise ALSA is pointed at the bundled
+    /// config whose default PCM is the null sink. Either way the app comes up.
     pub fn new() -> Result<Self, String> {
+        bootstrap_session_env();
+
         if let Ok(path) = std::env::var("SPICYLAB_ALSA_CONF") {
             std::env::set_var("ALSA_CONFIG_PATH", path);
-            return Self::open(Some("spicylab_null".to_string()));
+            return Self::open(None);
         }
 
-        // A real device is used when one is present; otherwise ALSA gets the
-        // bundled null-sink config. `SPICYLAB_ALSA_CONF` (above) always wins.
-        if real_device_present() {
+        if system_default_works() {
             match Self::open(None) {
                 Ok(engine) => return Ok(engine),
-                Err(error) => eprintln!(
-                    "spicylab: system output device did not open ({error}); falling back to the null sink"
-                ),
+                Err(error) => {
+                    eprintln!("spicylab: system device failed after a good probe: {error}");
+                    return Self::open_with_null_sink(error);
+                }
             }
         }
 
-        if let Some(conf) = headless_conf_path() {
-            std::env::set_var("ALSA_CONFIG_PATH", conf);
+        eprintln!("spicylab: the system default audio device did not open; using the null sink");
+        Self::open_with_null_sink("the system default audio device did not open".to_string())
+    }
+
+    fn open_with_null_sink(reason: String) -> Result<Self, String> {
+        match headless_conf_path() {
+            Some(conf) => std::env::set_var("ALSA_CONFIG_PATH", conf),
+            None => eprintln!("spicylab: could not write the headless ALSA config"),
         }
-        Self::open(Some("spicylab_null".to_string())).or_else(|_| Self::open(None))
+        // A user ~/.asoundrc can redefine "default", so ask for the named sink.
+        let opened = Self::open(Some("spicylab_headless".to_string()))
+            .or_else(|_| Self::open(Some("spicylab_null".to_string())))
+            .or_else(|_| Self::open(None));
+        match opened {
+            Ok(engine) => Ok(engine),
+            Err(error) => {
+                eprintln!("spicylab: null sink did not open: {error}");
+                Ok(Self::without_device(format!("{reason}; null sink: {error}")))
+            }
+        }
+    }
+
+    /// A running engine with no audio device: transport, project and UI work,
+    /// nothing is rendered. Used when every device refuses to open.
+    fn without_device(error: String) -> Self {
+        let shared = Arc::new(Shared::new(44_100, 2));
+        let status = EngineStatus {
+            device: "no audio device".to_string(),
+            host: cpal::default_host().id().name().to_string(),
+            sample_rate: 44_100,
+            channels: 2,
+            period_frames: 0,
+            headless: false,
+            paced_by: "none".to_string(),
+            alsa_conf: std::env::var("ALSA_CONFIG_PATH").ok(),
+            error: Some(error),
+        };
+        Self {
+            shared,
+            _stream: None,
+            status,
+        }
     }
 
     fn open(preferred: Option<String>) -> Result<Self, String> {
@@ -394,11 +466,12 @@ impl Engine {
                 "software clock".to_string()
             },
             alsa_conf: std::env::var("ALSA_CONFIG_PATH").ok(),
+            error: None,
         };
 
         Ok(Self {
             shared,
-            _stream: stream,
+            _stream: Some(stream),
             status,
         })
     }
@@ -1036,8 +1109,48 @@ fn pick_device(host: &cpal::Host, want: &str) -> Result<cpal::Device, String> {
             names.push(name);
         }
     }
-    host.default_output_device()
-        .ok_or_else(|| format!("no output device '{want}' (available: {names:?})"))
+    // Never substitute another device here: a silent fallback hides the real error.
+    Err(format!("no output device '{want}' (available: {names:?})"))
+}
+
+/// Open the ALSA "default" PCM and negotiate hardware parameters. That is what
+/// really connects to the server, so a dead pulse/pipewire socket shows up as a
+/// failure instead of a config that merely parses.
+pub fn default_device_probe() -> bool {
+    use alsa::pcm::{Access, Format, HwParams, PCM};
+    use alsa::{Direction, ValueOr};
+
+    let pcm = match PCM::new("default", Direction::Playback, false) {
+        Ok(pcm) => pcm,
+        Err(_) => return false,
+    };
+    let hwp = match HwParams::any(&pcm) {
+        Ok(hwp) => hwp,
+        Err(_) => return false,
+    };
+    let rate = hwp.get_rate_min().unwrap_or(48_000);
+    let _ = hwp.set_channels(2);
+    let _ = hwp.set_rate(rate, ValueOr::Nearest);
+    let _ = hwp.set_format(Format::FloatLE);
+    let _ = hwp.set_access(Access::RWInterleaved);
+    pcm.hw_params(&hwp).is_ok()
+}
+
+/// Ask a fresh child process whether the system default device works.
+fn system_default_works() -> bool {
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(_) => return false,
+    };
+    match std::process::Command::new(exe)
+        .arg("--probe-audio")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+    {
+        Ok(status) => status.success(),
+        Err(_) => false,
+    }
 }
 
 /// Is there any real audio device? Hardware in /dev/snd, or a pulse/pipewire
@@ -1051,9 +1164,43 @@ fn real_device_present() -> bool {
     false
 }
 
+/// Our own uid, read from /proc so no extra dependency is needed.
+fn current_uid() -> Option<u32> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("Uid:") {
+            return rest.split_whitespace().next()?.parse().ok();
+        }
+    }
+    None
+}
+
+/// A GUI app launched from a plain shell has no session environment, and then
+/// ALSA's pulse plugin falls back to TCP localhost:4713. Point it at the user's
+/// own runtime dir and socket instead.
+fn bootstrap_session_env() {
+    if std::env::var("XDG_RUNTIME_DIR").is_ok() {
+        return;
+    }
+    let uid = match current_uid() {
+        Some(uid) => uid,
+        None => return,
+    };
+    let dir = PathBuf::from(format!("/run/user/{uid}"));
+    let socket = dir.join("pulse/native");
+    if socket.exists() {
+        std::env::set_var("XDG_RUNTIME_DIR", &dir);
+        if std::env::var("PULSE_SERVER").is_err() {
+            std::env::set_var("PULSE_SERVER", format!("unix:{}", socket.display()));
+        }
+    }
+}
+
+/// Rewritten every run and per uid: a stale copy must never win.
 fn headless_conf_path() -> Option<PathBuf> {
-    let path = std::env::temp_dir().join("spicylab-alsa-headless.conf");
-    if !path.exists() && std::fs::write(&path, HEADLESS_ALSA_CONF).is_err() {
+    let uid = current_uid().unwrap_or(0);
+    let path = std::env::temp_dir().join(format!("spicylab-alsa-headless-{uid}.conf"));
+    if std::fs::write(&path, HEADLESS_ALSA_CONF).is_err() {
         return None;
     }
     Some(path)

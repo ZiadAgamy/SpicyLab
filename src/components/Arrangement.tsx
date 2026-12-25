@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Minus, Plus, UploadSimple } from "@phosphor-icons/react";
 import type { TransportState } from "../lib/api";
 import type { Clip, Project, SnapMode, Track, TrackKind } from "../lib/types";
 import { BEATS_PER_BAR, projectEndBeat, snapBeat } from "../lib/types";
@@ -178,7 +179,7 @@ export default function Arrangement({
     <section className="arrangement">
       <div className="arr-toolbar">
         <button className="btn small" onClick={onImport} disabled={busy} title="Import an audio file onto the selected track">
-          Import…
+          <UploadSimple size={14} weight="regular" /> Import
         </button>
         <button className="btn small" onClick={() => onAddTrack("audio")} title="Add an audio track">
           + Audio
@@ -214,11 +215,11 @@ export default function Arrangement({
         </span>
         <span className="tool-spacer" />
         <button className="btn small" onClick={() => setPxPerBeat(Math.max(8, pxPerBeat / 1.3))} title="Zoom out">
-          −
+          <Minus size={14} weight="regular" />
         </button>
         <span className="zoom-label mono">{Math.round(pxPerBeat)} px/beat</span>
         <button className="btn small" onClick={() => setPxPerBeat(Math.min(400, pxPerBeat * 1.3))} title="Zoom in">
-          +
+          <Plus size={14} weight="regular" />
         </button>
       </div>
 

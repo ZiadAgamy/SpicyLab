@@ -607,8 +607,9 @@ input {
 /* ---------- phase 3: tracks, clips, timeline ---------- */
 
 .brand-logo {
-  width: 24px;
   height: 24px;
+  width: auto;
+  max-width: 24px;
   object-fit: contain;
   display: block;
 }
@@ -1189,4 +1190,115 @@ input {
 
 .dock-tab:disabled {
   opacity: 0.45;
+}
+
+/* ---------- splash ---------- */
+
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: #101116;
+  transition: opacity 220ms ease;
+}
+
+.splash.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.splash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.splash-mark {
+  height: 132px;
+  width: auto;
+  max-width: 132px;
+  object-fit: contain;
+  border-radius: 18px;
+  animation: splash-mark-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-rule {
+  width: 132px;
+  height: 2px;
+  background: #23262f;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.splash-rule span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  animation: splash-rule 900ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.splash-name {
+  font-size: 13px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--muted);
+  animation: splash-fade 600ms ease 160ms both;
+}
+
+.splash-error {
+  max-width: 46ch;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--bad);
+}
+
+@keyframes splash-mark-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes splash-rule {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes splash-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+}
+
+.tiny {
+  display: grid;
+  place-items: center;
+}
+
+.transport-btn {
+  color: var(--text);
 }

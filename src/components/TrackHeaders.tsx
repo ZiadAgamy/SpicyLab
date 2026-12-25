@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, X } from "@phosphor-icons/react";
 import type { Track, TrackKind } from "../lib/types";
 
 type Props = {
@@ -95,7 +96,7 @@ export default function TrackHeaders({
                 disabled={index === 0}
                 title="Move track up"
               >
-                ↑
+                <ArrowUp size={12} weight="regular" />
               </button>
               <button
                 className="tiny"
@@ -103,10 +104,10 @@ export default function TrackHeaders({
                 disabled={index === tracks.length - 1}
                 title="Move track down"
               >
-                ↓
+                <ArrowDown size={12} weight="regular" />
               </button>
               <button className="tiny" onClick={() => onDelete(track.id)} title="Delete track">
-                ×
+                <X size={12} weight="regular" />
               </button>
             </div>
           </div>

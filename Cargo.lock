@@ -3255,7 +3255,7 @@ dependencies = [
 
 [[package]]
 name = "spicylab-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rfd",
  "serde",
@@ -3267,8 +3267,9 @@ dependencies = [
 
 [[package]]
 name = "spicylab-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "alsa",
  "cpal",
  "serde",
  "serde_json",

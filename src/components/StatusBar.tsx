@@ -9,9 +9,11 @@ type Props = {
 
 export default function StatusBar({ status, error, testTone, onToggleTestTone }: Props) {
   const engine = status
-    ? `${status.device} · ${(status.sample_rate / 1000).toFixed(1)} kHz · ${
-        status.period_frames
-      } frames/period · ${status.paced_by}`
+    ? status.error
+      ? `${status.device} · ${status.error}`
+      : `${status.device} · ${(status.sample_rate / 1000).toFixed(1)} kHz · ${
+          status.period_frames
+        } frames/period · ${status.paced_by}`
     : "engine starting…";
 
   return (
@@ -28,7 +30,13 @@ export default function StatusBar({ status, error, testTone, onToggleTestTone }:
       >
         test tone
       </button>
-      <span className="badge">{status?.headless ? "ALSA · headless null sink" : "ALSA · hardware"}</span>
+      <span className="badge">
+        {status?.error
+          ? "ALSA · no device"
+          : status?.headless
+            ? "ALSA · null sink"
+            : `ALSA · ${status?.device ?? "default"}`}
+      </span>
       <span className="badge subtle">{status?.host ?? "—"}</span>
     </footer>
   );

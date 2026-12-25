@@ -167,6 +167,10 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+
+    if args.iter().any(|arg| arg == "--probe-audio") {
+        std::process::exit(if spicylab_engine::default_device_probe() { 0 } else { 1 });
+    }
     let import_path = args
         .iter()
         .position(|a| a == "--import")

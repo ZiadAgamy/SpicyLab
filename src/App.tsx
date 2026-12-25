@@ -9,6 +9,7 @@ import Transport from "./components/Transport";
 import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
 import Mixer from "./components/Mixer";
+import Splash from "./components/Splash";
 import StatusBar from "./components/StatusBar";
 
 function makeTrack(kind: TrackKind, index: number): Track {
@@ -478,17 +479,15 @@ export default function App() {
     return relative > 0.05 && relative < clipLengthBeats(clip, p.tempo) - 0.05;
   })();
 
+  const ready = project !== null && status !== null;
+
   if (!project) {
-    return (
-      <div className="app booting">
-        <div className="boot">starting SpicyLab…</div>
-        {error && <div className="boot error">{error}</div>}
-      </div>
-    );
+    return <Splash visible error={null} />;
   }
 
   return (
     <div className="app">
+      <Splash visible={!ready} error={null} />
       <TopBar projectName={project.name} saveState={saveState} />
       <Transport
         transport={transport}
