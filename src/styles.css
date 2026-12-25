@@ -1996,8 +1996,18 @@ body.track-dragging {
 }
 
 @media (max-width: 1340px) {
+  /* the project name gets room by giving up the label above it and the
+     "saved" time beside it, so the row keeps SAVE and the menu on screen */
+  .top .proj {
+    flex: 0 0 auto;
+    min-width: 60px;
+  }
+  .top .proj .lb,
+  .top .proj .pstate {
+    display: none;
+  }
   .top .pname {
-    max-width: 130px;
+    max-width: 110px;
   }
   .top .mst-block .lb2 {
     display: none;
