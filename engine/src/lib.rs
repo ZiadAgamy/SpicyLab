@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub mod export;
+pub mod opus_out;
 pub mod project;
 use project::{Project, Track};
 

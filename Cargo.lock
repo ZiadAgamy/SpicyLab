@@ -3506,6 +3506,7 @@ version = "0.3.1"
 dependencies = [
  "alsa",
  "bytes",
+ "cc",
  "cpal",
  "fdk-aac",
  "flacenc",

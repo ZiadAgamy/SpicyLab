@@ -25,6 +25,7 @@ pub fn encode(
         "flac" => write_flac(rendered, path, bit_depth)?,
         "m4a" => write_m4a(rendered, path, bitrate_kbps)?,
         "ogg" => write_ogg(rendered, path, bitrate_kbps)?,
+        "opus" => crate::opus_out::write_opus(rendered, path, bitrate_kbps)?,
         other => return Err(format!("{other} export is not wired up yet")),
     }
     let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);

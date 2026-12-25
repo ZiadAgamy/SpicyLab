@@ -31,6 +31,7 @@ fn main() {
         ("flac", 24, 0, "spicylab-export.flac"),
         ("m4a", 0, 192, "spicylab-export.m4a"),
         ("ogg", 0, 192, "spicylab-export.ogg"),
+        ("opus", 0, 192, "spicylab-export.opus"),
     ] {
         let path = dir.join(name);
         match spicylab_engine::export::encode(&rendered, &path, format, depth, kbps) {

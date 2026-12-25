@@ -14,7 +14,7 @@ const FORMATS = [
   { id: "mp3", label: "MP3", note: "LAME", ready: true },
   { id: "flac", label: "FLAC", note: "lossless, smaller", ready: true },
   { id: "ogg", label: "OGG", note: "Vorbis", ready: true },
-  { id: "opus", label: "OPUS", note: "small, spoken", ready: false },
+  { id: "opus", label: "OPUS", note: "Ogg Opus", ready: true },
   { id: "m4a", label: "M4A", note: "AAC", ready: true },
 ];
 
@@ -76,7 +76,7 @@ export default function Export({ open, busy, onClose, onExport }: Props) {
             </>
           )}
 
-          {(format === "mp3" || format === "m4a" || format === "ogg") && (
+          {(format === "mp3" || format === "m4a" || format === "ogg" || format === "opus") && (
             <>
               <p className="modal-heading">Bitrate</p>
               <div className="export-row">
