@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { MediaAsset, Project } from "./types";
 
 export type EngineStatus = {
   device: string;
@@ -29,8 +30,14 @@ export const engineStatus = () => invoke<EngineStatus>("engine_status");
 export const transportState = () => invoke<TransportState>("transport_state");
 export const play = () => invoke<TransportState>("transport_play");
 export const stop = () => invoke<TransportState>("transport_stop");
+export const seek = (beats: number) => invoke<TransportState>("seek", { beats });
 export const setTempo = (bpm: number) => invoke<TransportState>("set_tempo", { bpm });
 export const setTestTone = (on: boolean) => invoke<TransportState>("set_test_tone", { on });
+
+export const projectLoad = () => invoke<Project>("project_load");
+export const projectSave = (project: Project) => invoke<Project>("project_save", { project });
+export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });
+export const pickAudioFile = () => invoke<string | null>("pick_audio_file");
 
 export function formatPosition(t: TransportState | null): string {
   const bars = t ? t.bars : 1;

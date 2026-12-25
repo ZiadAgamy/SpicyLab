@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import * as api from "./lib/api";
 import type { EngineStatus, TransportState } from "./lib/api";
+import type { Clip, Project, SnapMode, Track, TrackKind } from "./lib/types";
+import { TRACK_COLORS, clipLengthBeats, newId, snapBeat } from "./lib/types";
 import TopBar from "./components/TopBar";
 import Transport from "./components/Transport";
 import TrackHeaders from "./components/TrackHeaders";
@@ -8,55 +11,95 @@ import Arrangement from "./components/Arrangement";
 import BottomDock from "./components/BottomDock";
 import StatusBar from "./components/StatusBar";
 
-export const BARS_SHOWN = 16;
+function makeTrack(kind: TrackKind, index: number): Track {
+  return {
+    id: newId("track"),
+    name: kind === "audio" ? `Audio ${index + 1}` : `Instrument ${index + 1}`,
+    kind,
+    color: TRACK_COLORS[index % TRACK_COLORS.length],
+    muted: false,
+    solo: false,
+    height: 96,
+  };
+}
 
 export default function App() {
   const [status, setStatus] = useState<EngineStatus | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
   const [transport, setTransport] = useState<TransportState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [meterDb, setMeterDb] = useState(-60);
+  const [selectedClip, setSelectedClip] = useState<string | null>(null);
+  const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
+  const [pxPerBeat, setPxPerBeat] = useState(42);
+  const [snap, setSnap] = useState<SnapMode>("bar");
+  const [busy, setBusy] = useState(false);
+  const [saveState, setSaveState] = useState("not saved yet");
+
+  const projectRef = useRef<Project | null>(null);
   const meterRef = useRef(-60);
+
+  const applyProject = useCallback((next: Project) => {
+    projectRef.current = next;
+    setProject(next);
+  }, []);
+
+  const mutate = useCallback(
+    (fn: (project: Project) => Project) => {
+      const current = projectRef.current;
+      if (!current) return;
+      const next = fn(current);
+      applyProject(next);
+      setSaveState("saving…");
+      api
+        .projectSave(next)
+        .then(() => {
+          const now = new Date();
+          setSaveState(
+            `saved ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`
+          );
+        })
+        .catch((e) => {
+          setSaveState("not saved");
+          setError(String(e));
+        });
+    },
+    [applyProject]
+  );
 
   useEffect(() => {
     let alive = true;
-    api
-      .engineStatus()
-      .then((next) => {
-        if (alive) {
-          setStatus(next);
-          setError(null);
-        }
+    Promise.all([api.engineStatus(), api.projectLoad()])
+      .then(([engine, loaded]) => {
+        if (!alive) return;
+        setStatus(engine);
+        applyProject(loaded);
+        if (loaded.media.length > 0 || loaded.tracks.length > 0) setSaveState("saved");
+        setError(null);
       })
       .catch((e) => alive && setError(String(e)));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [applyProject]);
 
   useEffect(() => {
     let alive = true;
-    let timer = 0;
-
     const tick = async () => {
       try {
         const next = await api.transportState();
         if (!alive) return;
         setTransport(next);
-        setError(null);
-
-        // Peak meter with a slow fall, the way a real meter reads.
         const level = next.peak > 0 ? next.peak_db : -60;
-        const fallen = meterRef.current - 1.2;
-        const value = Math.max(level, fallen, -60);
+        const value = Math.max(level, meterRef.current - 1.2, -60);
         meterRef.current = value;
         setMeterDb(value);
       } catch (e) {
         if (alive) setError(String(e));
       }
     };
-
     tick();
-    timer = window.setInterval(tick, 33);
+    const timer = window.setInterval(tick, 33);
     return () => {
       alive = false;
       window.clearInterval(timer);
@@ -75,34 +118,315 @@ export default function App() {
   const onStop = useCallback(async () => {
     try {
       setTransport(await api.stop());
-      setError(null);
     } catch (e) {
       setError(String(e));
     }
   }, []);
 
-  const onTempo = useCallback(async (bpm: number) => {
-    try {
-      setTransport(await api.setTempo(bpm));
-      setError(null);
-    } catch (e) {
-      setError(String(e));
-    }
-  }, []);
+  const onTempo = useCallback(
+    async (bpm: number) => {
+      try {
+        setTransport(await api.setTempo(bpm));
+        mutate((p) => ({ ...p, tempo: bpm }));
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [mutate]
+  );
 
   const onToggleTestTone = useCallback(async () => {
     try {
-      const current = transport?.test_tone ?? false;
-      setTransport(await api.setTestTone(!current));
-      setError(null);
+      setTransport(await api.setTestTone(!(transport?.test_tone ?? false)));
     } catch (e) {
       setError(String(e));
     }
   }, [transport?.test_tone]);
 
+  const onSeek = useCallback(async (beats: number) => {
+    try {
+      setTransport(await api.seek(beats));
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+
+  const addTrack = useCallback(
+    (kind: TrackKind) => {
+      mutate((p) => {
+        const track = makeTrack(kind, p.tracks.length);
+        setSelectedTrack(track.id);
+        return { ...p, tracks: [...p.tracks, track] };
+      });
+    },
+    [mutate]
+  );
+
+  const renameTrack = useCallback(
+    (id: string, name: string) => {
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((track) => (track.id === id ? { ...track, name } : track)),
+      }));
+    },
+    [mutate]
+  );
+
+  const cycleColor = useCallback(
+    (id: string) => {
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((track) => {
+          if (track.id !== id) return track;
+          const index = TRACK_COLORS.indexOf(track.color);
+          return { ...track, color: TRACK_COLORS[(index + 1) % TRACK_COLORS.length] };
+        }),
+      }));
+    },
+    [mutate]
+  );
+
+  const toggleMute = useCallback(
+    (id: string) => {
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => (t.id === id ? { ...t, muted: !t.muted } : t)),
+      }));
+    },
+    [mutate]
+  );
+
+  const toggleSolo = useCallback(
+    (id: string) => {
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => (t.id === id ? { ...t, solo: !t.solo } : t)),
+      }));
+    },
+    [mutate]
+  );
+
+  const deleteTrack = useCallback(
+    (id: string) => {
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.filter((t) => t.id !== id),
+        clips: p.clips.filter((c) => c.track_id !== id),
+      }));
+      setSelectedTrack((current) => (current === id ? null : current));
+    },
+    [mutate]
+  );
+
+  const moveTrack = useCallback(
+    (id: string, direction: -1 | 1) => {
+      mutate((p) => {
+        const index = p.tracks.findIndex((t) => t.id === id);
+        const target = index + direction;
+        if (index < 0 || target < 0 || target >= p.tracks.length) return p;
+        const tracks = [...p.tracks];
+        const [moved] = tracks.splice(index, 1);
+        tracks.splice(target, 0, moved);
+        return { ...p, tracks };
+      });
+    },
+    [mutate]
+  );
+
+  const moveClip = useCallback(
+    (id: string, startBeat: number) => {
+      mutate((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === id ? { ...c, start_beat: Math.max(0, startBeat) } : c
+        ),
+      }));
+    },
+    [mutate]
+  );
+
+  const trimClip = useCallback(
+    (id: string, trim: { startBeat: number; offsetSec: number; durationSec: number }) => {
+      mutate((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                start_beat: trim.startBeat,
+                source_offset_sec: Math.max(0, trim.offsetSec),
+                duration_sec: Math.max(0.05, trim.durationSec),
+              }
+            : c
+        ),
+      }));
+    },
+    [mutate]
+  );
+
+  const deleteClip = useCallback(() => {
+    if (!selectedClip) return;
+    mutate((p) => ({ ...p, clips: p.clips.filter((c) => c.id !== selectedClip) }));
+    setSelectedClip(null);
+  }, [mutate, selectedClip]);
+
+  const duplicateClip = useCallback(() => {
+    const p = projectRef.current;
+    if (!p || !selectedClip) return;
+    const clip = p.clips.find((c) => c.id === selectedClip);
+    if (!clip) return;
+    const copy: Clip = {
+      ...clip,
+      id: newId("clip"),
+      start_beat: clip.start_beat + clipLengthBeats(clip, p.tempo),
+    };
+    mutate((prev) => ({ ...prev, clips: [...prev.clips, copy] }));
+    setSelectedClip(copy.id);
+  }, [mutate, selectedClip]);
+
+  const splitAtPlayhead = useCallback(() => {
+    const p = projectRef.current;
+    const beats = transport?.beats;
+    if (!p || !selectedClip || beats === undefined) return;
+    const clip = p.clips.find((c) => c.id === selectedClip);
+    if (!clip) return;
+    const lengthBeats = clipLengthBeats(clip, p.tempo);
+    const relative = beats - clip.start_beat;
+    if (relative <= 0.05 || relative >= lengthBeats - 0.05) return;
+    const secPerBeat = 60 / p.tempo;
+    const left: Clip = { ...clip, duration_sec: relative * secPerBeat };
+    const right: Clip = {
+      ...clip,
+      id: newId("clip"),
+      start_beat: clip.start_beat + relative,
+      source_offset_sec: clip.source_offset_sec + relative * secPerBeat,
+      duration_sec: clip.duration_sec - relative * secPerBeat,
+    };
+    mutate((prev) => ({
+      ...prev,
+      clips: prev.clips.flatMap((c) => (c.id === clip.id ? [left, right] : [c])),
+    }));
+    setSelectedClip(right.id);
+  }, [mutate, selectedClip, transport?.beats]);
+
+  const importPath = useCallback(
+    async (path: string, atBeat?: number) => {
+      setBusy(true);
+      try {
+        const asset = await api.importAudio(path);
+        const beats = atBeat ?? transport?.beats ?? 0;
+        mutate((prev) => {
+          const existing = prev.tracks.find((t) => t.id === selectedTrack && t.kind === "audio")
+            ?? prev.tracks.find((t) => t.kind === "audio");
+          const track = existing ?? makeTrack("audio", prev.tracks.length);
+          const tracks = existing ? prev.tracks : [...prev.tracks, track];
+          setSelectedTrack(track.id);
+          const clip: Clip = {
+            id: newId("clip"),
+            track_id: track.id,
+            media_id: asset.id,
+            name: asset.name,
+            start_beat: snapBeat(beats, snap),
+            source_offset_sec: 0,
+            duration_sec: asset.duration_sec,
+            gain: 1,
+          };
+          return {
+            ...prev,
+            tracks,
+            media: [...prev.media, asset],
+            clips: [...prev.clips, clip],
+          };
+        });
+        setError(null);
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [mutate, selectedTrack, snap, transport?.beats]
+  );
+
+  const importClick = useCallback(async () => {
+    try {
+      const path = await api.pickAudioFile();
+      if (path) await importPath(path);
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [importPath]);
+
+  // files dropped on the window are imported at the playhead
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "drop") {
+          for (const path of event.payload.paths) {
+            void importPath(path);
+          }
+        }
+      })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [importPath]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (transport?.playing) void onStop();
+        else void onPlay();
+      } else if (event.key === "Delete" || event.key === "Backspace") {
+        if (selectedClip) {
+          event.preventDefault();
+          deleteClip();
+        }
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        duplicateClip();
+      } else if (event.key.toLowerCase() === "s" && !event.metaKey && !event.ctrlKey) {
+        splitAtPlayhead();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleteClip, duplicateClip, onPlay, onStop, selectedClip, splitAtPlayhead, transport?.playing]);
+
+  const canSplit = (() => {
+    const p = projectRef.current;
+    if (!p || !selectedClip || transport === null) return false;
+    const clip = p.clips.find((c) => c.id === selectedClip);
+    if (!clip) return false;
+    const relative = transport.beats - clip.start_beat;
+    return relative > 0.05 && relative < clipLengthBeats(clip, p.tempo) - 0.05;
+  })();
+
+  if (!project) {
+    return (
+      <div className="app booting">
+        <div className="boot">starting SpicyLab…</div>
+        {error && <div className="boot error">{error}</div>}
+      </div>
+    );
+  }
+
   return (
     <div className="app">
-      <TopBar />
+      <TopBar projectName={project.name} saveState={saveState} />
       <Transport
         transport={transport}
         meterDb={meterDb}
@@ -111,8 +435,40 @@ export default function App() {
         onTempo={onTempo}
       />
       <main className="main">
-        <TrackHeaders />
-        <Arrangement transport={transport} bars={BARS_SHOWN} />
+        <TrackHeaders
+          tracks={project.tracks}
+          selectedTrack={selectedTrack}
+          onSelect={setSelectedTrack}
+          onRename={renameTrack}
+          onColor={cycleColor}
+          onMute={toggleMute}
+          onSolo={toggleSolo}
+          onDelete={deleteTrack}
+          onMove={moveTrack}
+          onAdd={addTrack}
+        />
+        <Arrangement
+          project={project}
+          transport={transport}
+          pxPerBeat={pxPerBeat}
+          setPxPerBeat={setPxPerBeat}
+          snap={snap}
+          setSnap={setSnap}
+          selectedClip={selectedClip}
+          selectedTrack={selectedTrack}
+          busy={busy}
+          onSelectClip={setSelectedClip}
+          onSelectTrack={setSelectedTrack}
+          onSeek={onSeek}
+          onMoveClip={moveClip}
+          onTrimClip={trimClip}
+          onImport={importClick}
+          onAddTrack={addTrack}
+          onSplit={splitAtPlayhead}
+          onDuplicate={duplicateClip}
+          onDeleteClip={deleteClip}
+          canSplit={canSplit}
+        />
       </main>
       <BottomDock />
       <StatusBar

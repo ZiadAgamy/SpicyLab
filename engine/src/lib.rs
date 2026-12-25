@@ -1,20 +1,24 @@
 //! SpicyLab audio engine.
 //!
-//! Owns the output device, the transport clock and the real audio callback.
-//! The desktop app talks to this through a handful of methods; the callback is
-//! the only place audio is produced.
+//! Owns the output device, the transport clock, clip playback and the real
+//! audio callback. The desktop app holds the project model and hands it here;
+//! the callback mixes it.
 //!
 //! Transport position comes from frames the device actually consumed, so the
-//! playhead in the UI follows audio time rather than a UI animation.
+//! playhead follows audio time rather than a UI animation.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, FromSample, SampleFormat, SizedSample, StreamConfig};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+pub mod project;
+use project::{Clip, MediaAsset, Project};
 
 /// ALSA config used when the machine has no sound card at all.
 pub const HEADLESS_ALSA_CONF: &str = include_str!("../alsa/headless-null.conf");
@@ -55,6 +59,30 @@ pub struct TransportState {
     pub test_tone: bool,
 }
 
+/// One clip, resolved into timeline terms the callback can use directly.
+struct PlayClip {
+    start_beat: f64,
+    end_beat: f64,
+    offset_sec: f64,
+    media_id: String,
+    gain: f32,
+}
+
+/// Everything the callback needs, rebuilt whenever the project changes.
+struct Snapshot {
+    clips: Vec<PlayClip>,
+    media: HashMap<String, Arc<Vec<f32>>>,
+}
+
+impl Snapshot {
+    fn empty() -> Self {
+        Self {
+            clips: Vec::new(),
+            media: HashMap::new(),
+        }
+    }
+}
+
 struct Clock {
     bpm: f64,
     anchor_frames: u64,
@@ -67,7 +95,7 @@ struct Shared {
     software_paced: AtomicBool,
     /// frames handed to the device since the stream started (pacing reference)
     stream_frames: AtomicU64,
-    /// frames rendered since the last play (transport position)
+    /// frames rendered since the last transport move (transport position)
     play_frames: AtomicU64,
     period_frames: AtomicU32,
     peak_bits: AtomicU32,
@@ -76,6 +104,8 @@ struct Shared {
     channels: u16,
     stream_start: Mutex<Option<Instant>>,
     clock: Mutex<Clock>,
+    snapshot: Mutex<Arc<Snapshot>>,
+    media: Mutex<HashMap<String, Arc<Vec<f32>>>>,
 }
 
 pub struct Engine {
@@ -128,6 +158,8 @@ impl Engine {
                 anchor_frames: 0,
                 anchor_beats: 0.0,
             }),
+            snapshot: Mutex::new(Arc::new(Snapshot::empty())),
+            media: Mutex::new(HashMap::new()),
         });
 
         // Small period for a responsive meter; fall back to the device default.
@@ -236,25 +268,25 @@ impl EngineHandle {
     }
 
     pub fn play(&self) {
-        {
-            let mut clock = self.shared.clock.lock().unwrap();
-            clock.anchor_frames = 0;
-            clock.anchor_beats = 0.0;
-        }
-        self.shared.play_frames.store(0, Ordering::Relaxed);
         self.shared.playing.store(true, Ordering::Relaxed);
     }
 
+    /// Stop and leave the playhead where it is.
     pub fn stop(&self) {
         self.shared.playing.store(false, Ordering::Relaxed);
-        self.shared.play_frames.store(0, Ordering::Relaxed);
-        let mut clock = self.shared.clock.lock().unwrap();
-        clock.anchor_frames = 0;
-        clock.anchor_beats = 0.0;
     }
 
-    /// Change tempo without jumping the playhead: beats so far are frozen and
-    /// the new tempo applies from the current frame on.
+    /// Move the playhead to a beat position.
+    pub fn set_playhead(&self, beats: f64) {
+        let beats = beats.max(0.0);
+        let mut clock = self.shared.clock.lock().unwrap();
+        clock.anchor_beats = beats;
+        clock.anchor_frames = 0;
+        drop(clock);
+        self.shared.play_frames.store(0, Ordering::Relaxed);
+    }
+
+    /// Change tempo without moving the playhead in beats.
     pub fn set_tempo(&self, bpm: f64) -> f64 {
         let bpm = if bpm.is_finite() {
             bpm.clamp(20.0, 300.0)
@@ -289,7 +321,7 @@ impl EngineHandle {
 
         TransportState {
             playing: self.shared.playing.load(Ordering::Relaxed),
-            seconds: frames as f64 / sr,
+            seconds: beats * 60.0 / bpm,
             beats,
             bars: (beats / BEATS_PER_BAR).floor() as u32 + 1,
             beat_in_bar: (beats % BEATS_PER_BAR).floor() as u32 + 1,
@@ -301,6 +333,135 @@ impl EngineHandle {
             test_tone: self.shared.test_tone.load(Ordering::Relaxed),
         }
     }
+
+    /// Take a new project: reload any media it needs, rebuild the playback
+    /// snapshot, save the project file, and echo it back.
+    pub fn set_project(&self, project: Project) -> Result<Project, String> {
+        let mut project = project;
+        project.tempo = project.tempo.clamp(20.0, 300.0);
+        self.load_media(&project)?;
+        self.rebuild_snapshot(&project);
+        self.set_tempo(project.tempo);
+        save_project(&project)?;
+        Ok(project)
+    }
+
+    pub fn load_project(&self) -> Result<Project, String> {
+        let path = project::project_dir().join("project.json");
+        let project = if path.exists() {
+            let raw = std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read the project file: {e}"))?;
+            serde_json::from_str::<Project>(&raw).unwrap_or_default()
+        } else {
+            Project::default()
+        };
+        self.load_media(&project)?;
+        self.rebuild_snapshot(&project);
+        self.set_tempo(project.tempo);
+        Ok(project)
+    }
+
+    /// Decode a file, store a copy the project owns, and hand back the asset.
+    pub fn import_audio(&self, path: &str) -> Result<MediaAsset, String> {
+        let source = PathBuf::from(path);
+        if !source.exists() {
+            return Err(format!("{path} does not exist"));
+        }
+        let rate = self.status.sample_rate;
+        let decoded = project::decode_file(&source, rate)?;
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "audio".to_string());
+        let id = format!("media-{}", now_ms());
+        let stored = project::media_dir().join(format!("{id}.wav"));
+        project::write_wav_f32(&stored, rate, &decoded.samples)?;
+
+        self.shared
+            .media
+            .lock()
+            .unwrap()
+            .insert(id.clone(), Arc::new(decoded.samples));
+
+        Ok(MediaAsset {
+            id,
+            name,
+            path: stored.display().to_string(),
+            source_rate: rate,
+            duration_sec: decoded.duration_sec,
+            peaks: decoded.peaks,
+        })
+    }
+
+    fn load_media(&self, project: &Project) -> Result<(), String> {
+        let mut media = self.shared.media.lock().unwrap();
+        for asset in &project.media {
+            if media.contains_key(&asset.id) {
+                continue;
+            }
+            let path = PathBuf::from(&asset.path);
+            if !path.exists() {
+                continue;
+            }
+            match project::read_wav_f32(&path) {
+                Ok((samples, _rate)) => {
+                    media.insert(asset.id.clone(), Arc::new(samples));
+                }
+                Err(error) => eprintln!("spicylab: cannot load media {}: {error}", asset.path),
+            }
+        }
+        Ok(())
+    }
+
+    fn rebuild_snapshot(&self, project: &Project) {
+        let any_solo = project.tracks.iter().any(|t| t.solo);
+        let audible: Vec<&str> = project
+            .tracks
+            .iter()
+            .filter(|t| {
+                if any_solo {
+                    t.solo
+                } else {
+                    !t.muted
+                }
+            })
+            .map(|t| t.id.as_str())
+            .collect();
+
+        let clips = project
+            .clips
+            .iter()
+            .filter(|c| audible.contains(&c.track_id.as_str()))
+            .map(|c: &Clip| {
+                let length_beats = c.duration_sec * project.tempo / 60.0;
+                PlayClip {
+                    start_beat: c.start_beat,
+                    end_beat: c.start_beat + length_beats,
+                    offset_sec: c.source_offset_sec,
+                    media_id: c.media_id.clone(),
+                    gain: c.gain,
+                }
+            })
+            .collect();
+
+        let media = self.shared.media.lock().unwrap().clone();
+        *self.shared.snapshot.lock().unwrap() = Arc::new(Snapshot { clips, media });
+    }
+}
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+fn save_project(project: &Project) -> Result<(), String> {
+    let dir = project::project_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let path = dir.join("project.json");
+    let json = serde_json::to_string_pretty(project).map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(|e| format!("cannot save the project: {e}"))
 }
 
 fn make_stream(
@@ -328,8 +489,8 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let channels = config.channels as usize;
-    let sr = config.sample_rate.0 as f32;
-    let step = TAU * TEST_TONE_HZ / sr;
+    let sr = config.sample_rate.0 as f64;
+    let step = TAU * TEST_TONE_HZ / sr as f32;
     let state = shared.clone();
     let mut phase: f32 = 0.0;
 
@@ -338,19 +499,51 @@ where
         move |data: &mut [T], _info: &cpal::OutputCallbackInfo| {
             let playing = state.playing.load(Ordering::Relaxed);
             let tone = playing && state.test_tone.load(Ordering::Relaxed);
+            let snapshot = state.snapshot.lock().unwrap().clone();
+            let (anchor_beats, bpm) = {
+                let clock = state.clock.lock().unwrap();
+                (clock.anchor_beats, clock.bpm)
+            };
+            let base = state.play_frames.load(Ordering::Relaxed);
+            let sec_per_beat = 60.0 / bpm;
             let mut peak = 0.0f32;
 
-            for frame in data.chunks_mut(channels) {
-                let sample = if tone {
-                    let value = TEST_TONE_AMP * phase.sin();
-                    phase += step;
-                    if phase >= TAU {
-                        phase -= TAU;
+            for (index, frame) in data.chunks_mut(channels).enumerate() {
+                let mut sample = 0.0f32;
+
+                if playing {
+                    let beat = anchor_beats + (base + index as u64) as f64 / sr / sec_per_beat;
+                    for clip in &snapshot.clips {
+                        if beat >= clip.start_beat && beat < clip.end_beat {
+                            if let Some(audio) = snapshot.media.get(&clip.media_id) {
+                                let pos = (clip.offset_sec
+                                    + (beat - clip.start_beat) * sec_per_beat)
+                                    * sr;
+                                let idx = pos.floor() as usize;
+                                if idx + 1 < audio.len() {
+                                    let frac = (pos - idx as f64) as f32;
+                                    let a = audio[idx];
+                                    let b = audio[idx + 1];
+                                    sample += (a + (b - a) * frac) * clip.gain;
+                                }
+                            }
+                        }
                     }
-                    value
-                } else {
-                    0.0
-                };
+                    if tone {
+                        sample += TEST_TONE_AMP * phase.sin();
+                        phase += step;
+                        if phase >= TAU {
+                            phase -= TAU;
+                        }
+                    }
+                    // Cheap safety limiter: never hand the device a hard clip.
+                    if sample > 1.0 {
+                        sample = 1.0;
+                    } else if sample < -1.0 {
+                        sample = -1.0;
+                    }
+                }
+
                 for out in frame.iter_mut() {
                     *out = T::from_sample(sample);
                 }
@@ -361,9 +554,7 @@ where
 
             let frames = (data.len() / channels) as u64;
             if state.period_frames.load(Ordering::Relaxed) == 0 {
-                state
-                    .period_frames
-                    .store(frames as u32, Ordering::Relaxed);
+                state.period_frames.store(frames as u32, Ordering::Relaxed);
             }
             state.stream_frames.fetch_add(frames, Ordering::Relaxed);
             if playing {

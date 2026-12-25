@@ -1,0 +1,297 @@
+//! Project model, media import (Symphonia) and WAV storage.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const PEAK_BUCKETS: usize = 2048;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MediaAsset {
+    pub id: String,
+    pub name: String,
+    /// The copy the project owns, decoded to mono f32 at the engine rate.
+    pub path: String,
+    pub source_rate: u32,
+    pub duration_sec: f64,
+    /// [min, max] pairs for the waveform drawing.
+    pub peaks: Vec<[f32; 2]>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Track {
+    pub id: String,
+    pub name: String,
+    /// "audio" or "instrument"
+    pub kind: String,
+    pub color: String,
+    pub muted: bool,
+    pub solo: bool,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Clip {
+    pub id: String,
+    pub track_id: String,
+    pub media_id: String,
+    pub name: String,
+    /// Timeline position, in beats from the project start.
+    pub start_beat: f64,
+    /// Offset into the media where the clip starts, in seconds.
+    pub source_offset_sec: f64,
+    /// Playable length in seconds (after trimming).
+    pub duration_sec: f64,
+    pub gain: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Project {
+    pub name: String,
+    pub tempo: f64,
+    pub tracks: Vec<Track>,
+    pub clips: Vec<Clip>,
+    pub media: Vec<MediaAsset>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            name: "Untitled project".to_string(),
+            tempo: 120.0,
+            tracks: Vec::new(),
+            clips: Vec::new(),
+            media: Vec::new(),
+        }
+    }
+}
+
+/// Decoded audio, mono, at the engine sample rate.
+pub struct Decoded {
+    pub samples: Vec<f32>,
+    pub peaks: Vec<[f32; 2]>,
+    pub duration_sec: f64,
+}
+
+pub fn project_dir() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join(".spicylab")
+}
+
+pub fn media_dir() -> PathBuf {
+    project_dir().join("media")
+}
+
+fn peak_scan(samples: &[f32], buckets: usize) -> Vec<[f32; 2]> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let buckets = buckets.min(samples.len()).max(1);
+    let size = (samples.len() as f64 / buckets as f64).ceil() as usize;
+    let mut out = Vec::with_capacity(buckets);
+    for chunk in samples.chunks(size.max(1)) {
+        let mut lo = 0.0f32;
+        let mut hi = 0.0f32;
+        for &s in chunk {
+            if s < lo {
+                lo = s;
+            }
+            if s > hi {
+                hi = s;
+            }
+        }
+        out.push([lo, hi]);
+    }
+    out
+}
+
+fn to_mono(channels: usize, frame: &[f32]) -> f32 {
+    if channels <= 1 {
+        return frame[0];
+    }
+    frame.iter().take(channels).sum::<f32>() / channels as f32
+}
+
+/// Decode any Symphonia-supported file to mono f32 at `target_rate`.
+pub fn decode_file(path: &Path, target_rate: u32) -> Result<Decoded, String> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::DecoderOptions;
+    use symphonia::core::errors::Error as SymError;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    let file =
+        std::fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+
+    let probed = symphonia::default::get_probe()
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| format!("unsupported or damaged file: {e}"))?;
+    let mut format = probed.format;
+
+    let track = format
+        .default_track()
+        .ok_or_else(|| "no audio track in this file".to_string())?;
+    let track_id = track.id;
+    let source_rate = track
+        .codec_params
+        .sample_rate
+        .ok_or_else(|| "file does not declare a sample rate".to_string())?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| format!("no decoder for this file: {e}"))?;
+
+    let mut mono: Vec<f32> = Vec::new();
+    loop {
+        let packet = match format.next_packet() {
+            Ok(packet) => packet,
+            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(SymError::ResetRequired) => break,
+            Err(e) => return Err(format!("read error: {e}")),
+        };
+        if packet.track_id() != track_id {
+            continue;
+        }
+        match decoder.decode(&packet) {
+            Ok(decoded) => {
+                let spec = *decoded.spec();
+                let channels = spec.channels.count();
+                let mut buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+                buf.copy_interleaved_ref(decoded);
+                for frame in buf.samples().chunks(channels) {
+                    mono.push(to_mono(channels, frame));
+                }
+            }
+            Err(SymError::DecodeError(_)) => continue,
+            Err(e) => return Err(format!("decode error: {e}")),
+        }
+    }
+
+    if mono.is_empty() {
+        return Err("file decoded to zero samples".to_string());
+    }
+
+    // Linear resample to the engine rate so playback is a straight read.
+    let samples = if source_rate == target_rate {
+        mono
+    } else {
+        let ratio = target_rate as f64 / source_rate as f64;
+        let out_len = (mono.len() as f64 * ratio).floor() as usize;
+        let mut out = Vec::with_capacity(out_len);
+        for i in 0..out_len {
+            let pos = i as f64 / ratio;
+            let idx = pos.floor() as usize;
+            let frac = (pos - idx as f64) as f32;
+            let a = mono.get(idx).copied().unwrap_or(0.0);
+            let b = mono.get(idx + 1).copied().unwrap_or(a);
+            out.push(a + (b - a) * frac);
+        }
+        out
+    };
+
+    Ok(Decoded {
+        peaks: peak_scan(&samples, PEAK_BUCKETS),
+        duration_sec: samples.len() as f64 / target_rate as f64,
+        samples,
+    })
+}
+
+/// Write mono f32 samples as a 32-bit float WAV the project owns.
+pub fn write_wav_f32(path: &Path, sample_rate: u32, samples: &[f32]) -> Result<(), String> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let file = std::fs::File::create(path)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let mut out = std::io::BufWriter::new(file);
+    let data_len = (samples.len() * 4) as u32;
+    let mut write = |bytes: &[u8]| -> Result<(), String> {
+        out.write_all(bytes)
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))
+    };
+    write(b"RIFF")?;
+    write(&(36 + data_len).to_le_bytes())?;
+    write(b"WAVEfmt ")?;
+    write(&16u32.to_le_bytes())?;
+    write(&3u16.to_le_bytes())?; // IEEE float
+    write(&1u16.to_le_bytes())?; // mono
+    write(&sample_rate.to_le_bytes())?;
+    write(&(sample_rate * 4).to_le_bytes())?;
+    write(&4u16.to_le_bytes())?;
+    write(&32u16.to_le_bytes())?;
+    write(b"data")?;
+    write(&data_len.to_le_bytes())?;
+    for s in samples {
+        write(&s.to_le_bytes())?;
+    }
+    Ok(())
+}
+
+/// Read back a mono f32 WAV written by `write_wav_f32`.
+pub fn read_wav_f32(path: &Path) -> Result<(Vec<f32>, u32), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("not a WAV file".to_string());
+    }
+    let mut pos = 12usize;
+    let mut rate = 44_100u32;
+    let mut channels = 1u16;
+    let mut bits = 32u16;
+    let mut format = 3u16;
+    let mut data: Option<&[u8]> = None;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size =
+            u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]])
+                as usize;
+        let body = pos + 8;
+        if id == b"fmt " && body + 16 <= bytes.len() {
+            format = u16::from_le_bytes([bytes[body], bytes[body + 1]]);
+            channels = u16::from_le_bytes([bytes[body + 2], bytes[body + 3]]);
+            rate = u32::from_le_bytes([
+                bytes[body + 4],
+                bytes[body + 5],
+                bytes[body + 6],
+                bytes[body + 7],
+            ]);
+            bits = u16::from_le_bytes([bytes[body + 14], bytes[body + 15]]);
+        } else if id == b"data" {
+            let end = (body + size).min(bytes.len());
+            data = Some(&bytes[body..end]);
+        }
+        pos = body + size + (size & 1);
+    }
+    let data = data.ok_or_else(|| "no data chunk".to_string())?;
+    let mut samples = Vec::new();
+    if format == 3 && bits == 32 {
+        for chunk in data.chunks_exact(4) {
+            samples.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+        }
+    } else if bits == 16 {
+        for chunk in data.chunks_exact(2) {
+            let v = i16::from_le_bytes([chunk[0], chunk[1]]);
+            samples.push(v as f32 / 32768.0);
+        }
+    } else {
+        return Err("unsupported WAV encoding".to_string());
+    }
+    if channels > 1 {
+        samples = samples
+            .chunks(channels as usize)
+            .map(|frame| frame.iter().sum::<f32>() / channels as f32)
+            .collect();
+    }
+    Ok((samples, rate))
+}

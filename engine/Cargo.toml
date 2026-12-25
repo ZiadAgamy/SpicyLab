@@ -1,9 +1,11 @@
 [package]
 name = "spicylab-engine"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "SpicyLab audio engine: CPAL device, transport clock, real audio callback"
+description = "SpicyLab audio engine: CPAL device, transport clock, clip playback, real audio callback"
 
 [dependencies]
 cpal = "0.15"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.5", features = ["mp3", "aac", "flac", "vorbis", "wav", "isomp4", "alac"] }
