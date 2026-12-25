@@ -24,6 +24,7 @@ pub fn encode(
         "mp3" => write_mp3(rendered, path, bitrate_kbps)?,
         "flac" => write_flac(rendered, path, bit_depth)?,
         "m4a" => write_m4a(rendered, path, bitrate_kbps)?,
+        "ogg" => write_ogg(rendered, path, bitrate_kbps)?,
         other => return Err(format!("{other} export is not wired up yet")),
     }
     let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -246,5 +247,49 @@ fn write_m4a(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), 
         start += 1024;
     }
     writer.write_end().map_err(|e| format!("mp4 end: {e}"))?;
+    Ok(())
+}
+
+/// Ogg Vorbis through `vorbis_rs`; `bitrate_kbps` maps to a quality setting.
+fn write_ogg(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), String> {
+    use std::num::{NonZeroU8, NonZeroU32};
+    use vorbis_rs::{VorbisBitrateManagementStrategy, VorbisEncoderBuilder};
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let quality = match bitrate_kbps {
+        0..=96 => 0.2,
+        97..=128 => 0.35,
+        129..=160 => 0.5,
+        161..=192 => 0.65,
+        193..=256 => 0.8,
+        _ => 0.95,
+    };
+    let file = std::fs::File::create(path)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let rate = NonZeroU32::new(rendered.sample_rate).ok_or("bad sample rate")?;
+    let channels = NonZeroU8::new(2).ok_or("bad channel count")?;
+    let mut builder = VorbisEncoderBuilder::new(rate, channels, std::io::BufWriter::new(file))
+        .map_err(|e| format!("vorbis encoder: {e}"))?;
+    builder.bitrate_management_strategy(VorbisBitrateManagementStrategy::QualityVbr {
+        target_quality: quality,
+    });
+    let mut encoder = builder.build().map_err(|e| format!("vorbis build: {e}"))?;
+    let frames = rendered.samples.len() / 2;
+    let mut left = Vec::with_capacity(frames);
+    let mut right = Vec::with_capacity(frames);
+    for frame in 0..frames {
+        left.push(rendered.samples[frame * 2].clamp(-1.0, 1.0));
+        right.push(rendered.samples[frame * 2 + 1].clamp(-1.0, 1.0));
+    }
+    for chunk in 0..frames.div_ceil(4096) {
+        let start = chunk * 4096;
+        let end = ((chunk + 1) * 4096).min(frames);
+        encoder
+            .encode_audio_block(&[&left[start..end], &right[start..end]])
+            .map_err(|e| format!("vorbis encode: {e}"))?;
+    }
+    encoder.finish().map_err(|e| format!("vorbis finish: {e}"))?;
     Ok(())
 }
