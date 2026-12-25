@@ -23,6 +23,7 @@ pub fn encode(
         "wav" => write_wav(rendered, path, bit_depth)?,
         "mp3" => write_mp3(rendered, path, bitrate_kbps)?,
         "flac" => write_flac(rendered, path, bit_depth)?,
+        "m4a" => write_m4a(rendered, path, bitrate_kbps)?,
         other => return Err(format!("{other} export is not wired up yet")),
     }
     let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -164,5 +165,86 @@ fn write_flac(rendered: &Rendered, path: &Path, bit_depth: u32) -> Result<(), St
         .write(&mut sink)
         .map_err(|e| format!("flac write: {e:?}"))?;
     std::fs::write(path, sink.as_slice()).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(())
+}
+
+/// AAC-LC through FDK, wrapped in an MP4 container so the file is a normal M4A.
+fn write_m4a(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), String> {
+    use fdk_aac::enc::{AudioObjectType, BitRate, ChannelMode, Encoder, EncoderParams, Transport};
+    use mp4::{AacConfig, MediaConfig, Mp4Config, Mp4Sample, Mp4Writer, TrackConfig, TrackType};
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let bit_rate = bitrate_kbps.clamp(64, 320) * 1000;
+    let params = EncoderParams {
+        bit_rate: BitRate::Cbr(bit_rate),
+        sample_rate: rendered.sample_rate,
+        transport: Transport::Raw,
+        channels: ChannelMode::Stereo,
+        audio_object_type: AudioObjectType::Mpeg4LowComplexity,
+    };
+    let encoder = Encoder::new(params).map_err(|e| format!("aac encoder: {e:?}"))?;
+    let mut pcm: Vec<i16> = Vec::with_capacity(rendered.samples.len());
+    for sample in &rendered.samples {
+        pcm.push((sample.clamp(-1.0, 1.0) * 32767.0) as i16);
+    }
+    let mut scratch = vec![0u8; 32768];
+    let mut frames: Vec<Vec<u8>> = Vec::new();
+    for chunk in pcm.chunks(2048) {
+        match encoder.encode(chunk, &mut scratch) {
+            Ok(info) if info.output_size > 0 => frames.push(scratch[..info.output_size].to_vec()),
+            Ok(_) => {}
+            Err(e) => return Err(format!("aac encode: {e:?}")),
+        }
+    }
+    let file = std::fs::File::create(path)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let config = Mp4Config {
+        major_brand: str::parse("isom").map_err(|e| format!("{e:?}"))?,
+        minor_version: 512,
+        compatible_brands: vec![
+            str::parse("isom").map_err(|e| format!("{e:?}"))?,
+            str::parse("iso2").map_err(|e| format!("{e:?}"))?,
+        ],
+        timescale: rendered.sample_rate,
+    };
+    let mut writer = Mp4Writer::write_start(std::io::BufWriter::new(file), &config)
+        .map_err(|e| format!("mp4 start: {e}"))?;
+    let freq_index = match rendered.sample_rate {
+        44_100 => mp4::SampleFreqIndex::Freq44100,
+        48_000 => mp4::SampleFreqIndex::Freq48000,
+        other => return Err(format!("AAC export needs 44.1 or 48 kHz, not {other}")),
+    };
+    writer
+        .add_track(&TrackConfig {
+            track_type: TrackType::Audio,
+            timescale: rendered.sample_rate,
+            language: String::from("und"),
+            media_conf: MediaConfig::AacConfig(AacConfig {
+                bitrate: bit_rate,
+                profile: mp4::AudioObjectType::AacLowComplexity,
+                freq_index,
+                chan_conf: mp4::ChannelConfig::Stereo,
+            }),
+        })
+        .map_err(|e| format!("mp4 track: {e}"))?;
+    let mut start = 0u64;
+    for frame in &frames {
+        writer
+            .write_sample(
+                1,
+                &Mp4Sample {
+                    start_time: start,
+                    duration: 1024,
+                    rendering_offset: 0,
+                    is_sync: true,
+                    bytes: bytes::Bytes::copy_from_slice(frame),
+                },
+            )
+            .map_err(|e| format!("mp4 sample: {e}"))?;
+        start += 1024;
+    }
+    writer.write_end().map_err(|e| format!("mp4 end: {e}"))?;
     Ok(())
 }
