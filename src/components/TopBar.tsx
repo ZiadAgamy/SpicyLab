@@ -1,37 +1,178 @@
-import { DotsThree } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { FloppyDisk, Play, Record, Stop, UploadSimple } from "@phosphor-icons/react";
 import pepper from "../assets/pepper.png";
 import { APP_VERSION } from "../lib/version";
+import type { TransportState } from "../lib/api";
+import { formatDb, formatPosition } from "../lib/api";
+import { stateWeight } from "../lib/icons";
 
 type Props = {
   projectName: string;
   saveState: string;
+  transport: TransportState | null;
+  meterDb: number;
+  onPlay: () => void;
+  onStop: () => void;
+  onTempo: (bpm: number) => void;
+  onImport: () => void;
+  onSave: () => void;
+  busy: boolean;
 };
 
-export default function TopBar({ projectName, saveState }: Props) {
+const LED_COUNT = 12;
+
+/** dBFS to a 0..1 position on the LED row. -60 dB is empty, 0 dB is full. */
+function levelFraction(db: number): number {
+  if (!Number.isFinite(db)) return 0;
+  return Math.max(0, Math.min(1, (db + 60) / 60));
+}
+
+function MasterLeds({ db }: { db: number }) {
+  const lit = Math.round(levelFraction(db) * LED_COUNT);
   return (
-    <header className="topbar">
+    <div className="leds">
+      {Array.from({ length: LED_COUNT }, (_, index) => {
+        const zone = index >= LED_COUNT - 2 ? " r" : index >= LED_COUNT - 4 ? " a" : "";
+        return <i key={index} className={`${index < lit ? "on" : ""}${index < lit ? zone : ""}`} />;
+      })}
+    </div>
+  );
+}
+
+export default function TopBar({
+  projectName,
+  saveState,
+  transport,
+  meterDb,
+  onPlay,
+  onStop,
+  onTempo,
+  onImport,
+  onSave,
+  busy,
+}: Props) {
+  const [tempoText, setTempoText] = useState("120.0");
+  const editing = useRef(false);
+
+  useEffect(() => {
+    if (!editing.current) setTempoText((transport?.tempo ?? 120).toFixed(1));
+  }, [transport?.tempo]);
+
+  const commitTempo = () => {
+    editing.current = false;
+    const parsed = Number.parseFloat(tempoText);
+    if (!Number.isFinite(parsed)) {
+      setTempoText((transport?.tempo ?? 120).toFixed(1));
+      return;
+    }
+    const clamped = Math.min(300, Math.max(20, parsed));
+    setTempoText(clamped.toFixed(1));
+    onTempo(clamped);
+  };
+
+  const playing = transport?.playing ?? false;
+  const position = formatPosition(transport);
+  const head = position.slice(0, position.lastIndexOf("."));
+  const tick = position.slice(position.lastIndexOf("."));
+
+  return (
+    <header className="top">
       <div className="brand">
-        <img className="brand-logo" src={pepper} alt="" />
-        <div className="brand-text">
-          <span className="brand-name">SpicyLab</span>
-          <span className="brand-version">v{APP_VERSION}</span>
+        <img src={pepper} alt="" />
+        <div>
+          <div className="bt">SPICYLAB</div>
+          <div className="bv">v{APP_VERSION}</div>
         </div>
       </div>
 
-      <div className="project">
-        <span className="project-name">{projectName}</span>
-        <span className="project-state">
-          <span className="dot" />
-          {saveState}
+      <div className="vr" />
+
+      <div className="counter">
+        <span className="lb">BAR · BEAT · TICK</span>
+        <span className="vv num">
+          {head}
+          <i>{tick}</i>
         </span>
       </div>
 
-      <div className="topbar-right">
-        <button className="btn ghost" disabled title="Projects save automatically for now">
-          Save
+      <div className="vr" />
+
+      <div className="tr">
+        <button
+          className={`tb${playing ? " play" : ""}`}
+          onClick={onPlay}
+          title="Play: starts the audio engine"
+          aria-label="Play"
+        >
+          <Play size={15} weight={stateWeight(playing)} />
         </button>
-        <button className="btn ghost icon" disabled title="Project menu arrives in a later phase">
-          <DotsThree size={18} weight="regular" />
+        <button className="tb" onClick={onStop} title="Stop: returns the playhead to the start" aria-label="Stop">
+          <Stop size={13} weight="regular" />
+        </button>
+        <button
+          className="tb rec"
+          disabled
+          title="Record: this build does not capture audio yet"
+          aria-label="Record"
+        >
+          <Record size={14} weight={stateWeight(false)} />
+        </button>
+      </div>
+
+      <div className="vr" />
+
+      <div className="rd">
+        <span className="lb">TEMPO</span>
+        <span className="vv num">
+          <input
+            className="tempo-in num"
+            value={tempoText}
+            inputMode="decimal"
+            onFocus={() => {
+              editing.current = true;
+            }}
+            onChange={(event) => setTempoText(event.target.value)}
+            onBlur={commitTempo}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Escape") {
+                editing.current = false;
+                setTempoText((transport?.tempo ?? 120).toFixed(1));
+                event.currentTarget.blur();
+              }
+            }}
+            title="Project tempo in BPM (20-300)"
+          />
+          <u>BPM</u>
+        </span>
+      </div>
+
+      <div className="vr" />
+
+      <div className="proj">
+        <span className="lb">PROJECT</span>
+        <span className="pv">
+          {projectName}
+          <i className="pstate">{saveState}</i>
+        </span>
+      </div>
+
+      <div className="mst">
+        <div className="mst-block">
+          <span className="lb2">MASTER</span>
+          <MasterLeds db={meterDb} />
+        </div>
+        <div className="mst-block">
+          <span className="lb2">PEAK</span>
+          <span className="db num">{formatDb(meterDb).replace(" dB", "")}</span>
+        </div>
+        <button className="abtn" onClick={onImport} disabled={busy} title="Import an audio file">
+          <UploadSimple size={12} weight="regular" />
+          <span>IMPORT</span>
+        </button>
+        <button className="abtn acc" onClick={onSave} title="Save the project to its file">
+          <FloppyDisk size={12} weight="regular" />
+          <span>SAVE</span>
         </button>
       </div>
     </header>

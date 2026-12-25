@@ -1,5 +1,7 @@
-import { ArrowDown, ArrowUp, X } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUp, MusicNotes, Waveform, X } from "@phosphor-icons/react";
 import type { Track, TrackKind } from "../lib/types";
+import { trackColor } from "../lib/colors";
+import { ACTION_WEIGHT } from "../lib/icons";
 
 type Props = {
   tracks: Track[];
@@ -19,97 +21,103 @@ export default function TrackHeaders({
   selectedTrack,
   onSelect,
   onRename,
-  onColor,
   onMute,
   onSolo,
   onDelete,
   onMove,
-  onAdd,
 }: Props) {
   return (
     <aside className="tracks">
-      <div className="tracks-head">
-        <span className="section-label">Tracks</span>
-        <span className="tracks-actions">
-          <button className="btn ghost small" onClick={() => onAdd("audio")} title="Add an audio track">
-            + Audio
-          </button>
-          <button className="btn ghost small" onClick={() => onAdd("instrument")} title="Add an instrument track">
-            + MIDI
-          </button>
-        </span>
+      <div className="thr">
+        <span>Tracks</span>
+        <span>{String(tracks.length).padStart(2, "0")}</span>
       </div>
 
-      <div className="tracks-body">
-        {tracks.length === 0 && (
-          <>
-            <p className="empty-note">No tracks yet.</p>
-            <p className="empty-sub">Add an audio track to import a file onto the timeline.</p>
-          </>
-        )}
-
+      <div className="tracks-list">
         {tracks.map((track, index) => (
           <div
             key={track.id}
-            className={`track-row${selectedTrack === track.id ? " selected" : ""}`}
-            style={{ height: track.height }}
+            className={`trow${selectedTrack === track.id ? " sel" : ""}`}
             onPointerDown={() => onSelect(track.id)}
           >
-            <div className="track-top">
+            <i className="spine" style={{ background: trackColor(index) }} />
+            <span className="idx num">{String(index + 1).padStart(2, "0")}</span>
+            <input
+              className="tname"
+              size={1}
+              value={track.name}
+              onChange={(event) => onRename(track.id, event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              title="Rename track"
+            />
+            <span
+              className="tic"
+              title={track.kind === "audio" ? "Audio track" : "Instrument track"}
+            >
+              {track.kind === "audio" ? (
+                <Waveform size={13} weight={ACTION_WEIGHT} />
+              ) : (
+                <MusicNotes size={13} weight={ACTION_WEIGHT} />
+              )}
+            </span>
+            <span className="ms">
               <button
-                className="color-chip"
-                style={{ background: track.color }}
-                onClick={() => onColor(track.id)}
-                title="Change track colour"
-              />
-              <input
-                className="track-name"
-                value={track.name}
-                onChange={(event) => onRename(track.id, event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur();
+                className={`m${track.muted ? " on" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMute(track.id);
                 }}
-                title="Rename track"
-              />
-            </div>
-
-            <div className="track-bottom">
-              <span className="track-kind">{track.kind === "audio" ? "audio" : "midi"}</span>
-              <button
-                className={`tiny${track.muted ? " on mute" : ""}`}
-                onClick={() => onMute(track.id)}
                 title="Mute"
               >
                 M
               </button>
               <button
-                className={`tiny${track.solo ? " on solo" : ""}`}
-                onClick={() => onSolo(track.id)}
+                className={`s${track.solo ? " on" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSolo(track.id);
+                }}
                 title="Solo"
               >
                 S
               </button>
-              <span className="track-spacer" />
+            </span>
+            <span className="tools">
               <button
                 className="tiny"
-                onClick={() => onMove(track.id, -1)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMove(track.id, -1);
+                }}
                 disabled={index === 0}
                 title="Move track up"
               >
-                <ArrowUp size={12} weight="regular" />
+                <ArrowUp size={11} weight={ACTION_WEIGHT} />
               </button>
               <button
                 className="tiny"
-                onClick={() => onMove(track.id, 1)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMove(track.id, 1);
+                }}
                 disabled={index === tracks.length - 1}
                 title="Move track down"
               >
-                <ArrowDown size={12} weight="regular" />
+                <ArrowDown size={11} weight={ACTION_WEIGHT} />
               </button>
-              <button className="tiny" onClick={() => onDelete(track.id)} title="Delete track">
-                <X size={12} weight="regular" />
+              <button
+                className="tiny"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDelete(track.id);
+                }}
+                title="Delete track"
+              >
+                <X size={11} weight={ACTION_WEIGHT} />
               </button>
-            </div>
+            </span>
           </div>
         ))}
       </div>

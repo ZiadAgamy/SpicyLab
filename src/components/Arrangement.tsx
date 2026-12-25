@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Minus, Plus, UploadSimple } from "@phosphor-icons/react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { TransportState } from "../lib/api";
-import type { Clip, Project, SnapMode, Track, TrackKind } from "../lib/types";
+import type { Clip, Project, SnapMode, Track } from "../lib/types";
 import { BEATS_PER_BAR, projectEndBeat, snapBeat } from "../lib/types";
 import Waveform from "./Waveform";
 
@@ -19,12 +18,9 @@ type Props = {
   project: Project;
   transport: TransportState | null;
   pxPerBeat: number;
-  setPxPerBeat: (n: number) => void;
   snap: SnapMode;
-  setSnap: (mode: SnapMode) => void;
   selectedClip: string | null;
   selectedTrack: string | null;
-  busy: boolean;
   onSelectClip: (id: string | null) => void;
   onSelectTrack: (id: string) => void;
   onSeek: (beats: number) => void;
@@ -33,47 +29,31 @@ type Props = {
     id: string,
     trim: { startBeat: number; offsetSec: number; durationSec: number }
   ) => void;
-  onImport: () => void;
-  onAddTrack: (kind: TrackKind) => void;
-  onSplit: () => void;
-  onDuplicate: () => void;
-  onDeleteClip: () => void;
-  canSplit: boolean;
   onDropFiles: (paths: string[], trackId: string | null, beat: number) => void;
 };
 
-function hexA(hex: string, alpha: number): string {
-  const value = hex.replace("#", "");
-  const r = parseInt(value.slice(0, 2), 16);
-  const g = parseInt(value.slice(2, 4), 16);
-  const b = parseInt(value.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+function positionLabel(startBeat: number): string {
+  const bar = Math.floor(startBeat / BEATS_PER_BAR) + 1;
+  const beat = Math.floor(startBeat % BEATS_PER_BAR) + 1;
+  return `${bar}.${beat}`;
 }
 
 export default function Arrangement({
   project,
   transport,
   pxPerBeat,
-  setPxPerBeat,
   snap,
-  setSnap,
   selectedClip,
   selectedTrack,
-  busy,
   onSelectClip,
   onSelectTrack,
   onSeek,
   onMoveClip,
   onTrimClip,
-  onImport,
-  onAddTrack,
-  onSplit,
-  onDuplicate,
-  onDeleteClip,
-  canSplit,
   onDropFiles,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
+  const lanesRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [drag, setDrag] = useState<{
     id: string;
@@ -81,10 +61,15 @@ export default function Arrangement({
     offset: number;
     duration: number;
   } | null>(null);
+  const [laneHeight, setLaneHeight] = useState(67);
 
   const tempo = project.tempo;
   const secPerBeat = 60 / tempo;
-  const endBeat = Math.max(64, Math.ceil((projectEndBeat(project) + 16) / BEATS_PER_BAR) * BEATS_PER_BAR);
+  const barWidth = BEATS_PER_BAR * pxPerBeat;
+  const endBeat = Math.max(
+    16,
+    Math.ceil((projectEndBeat(project) + 8) / BEATS_PER_BAR) * BEATS_PER_BAR
+  );
   const bars = Math.ceil(endBeat / BEATS_PER_BAR);
   const contentWidth = endBeat * pxPerBeat;
   const playheadBeat = transport?.beats ?? 0;
@@ -99,6 +84,28 @@ export default function Arrangement({
     }
   }, [playheadX, transport?.playing]);
 
+  // lanes and track rows split the same height, so clip geometry follows
+  useEffect(() => {
+    const el = lanesRef.current;
+    if (!el) return;
+    const measure = () => {
+      const lane = el.querySelector<HTMLElement>(".lane");
+      const count = Math.max(1, project.tracks.length);
+      const height = lane ? lane.getBoundingClientRect().height : el.clientHeight / count;
+      setLaneHeight(Math.max(28, Math.round(height)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [project.tracks.length]);
+
+  const beatAt = (clientX: number): number => {
+    const el = scroller.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    return Math.max(0, (clientX - rect.left + el.scrollLeft) / pxPerBeat);
+  };
 
   // Files dragged in from the file manager. Tauri's own drag-drop events are
   // used because the webview swallows HTML5 drops. The drop point decides the
@@ -140,23 +147,15 @@ export default function Arrangement({
     };
   }, [onDropFiles, project.tracks, pxPerBeat, snap]);
 
-  const beatAt = (clientX: number): number => {
-    const el = scroller.current;
-    if (!el) return 0;
-    const rect = el.getBoundingClientRect();
-    return Math.max(0, (clientX - rect.left + el.scrollLeft) / pxPerBeat);
-  };
-
   const onPointerMove = useCallback(
     (event: PointerEvent) => {
       const state = dragRef.current;
       if (!state) return;
       const deltaBeats = (event.clientX - state.startX) / pxPerBeat;
-
       if (state.mode === "move") {
         setDrag({
           id: state.id,
-          start: snapBeat(state.start + deltaBeats, snap),
+          start: Math.max(0, snapBeat(state.start + deltaBeats, snap)),
           offset: state.offset,
           duration: state.duration,
         });
@@ -214,98 +213,45 @@ export default function Arrangement({
       offset: clip.source_offset_sec,
       duration: clip.duration_sec,
     };
-    setDrag({ id: clip.id, start: clip.start_beat, offset: clip.source_offset_sec, duration: clip.duration_sec });
+    setDrag({
+      id: clip.id,
+      start: clip.start_beat,
+      offset: clip.source_offset_sec,
+      duration: clip.duration_sec,
+    });
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
   };
 
+  const clipHeight = Math.max(20, laneHeight - 16);
+  const waveHeight = Math.max(8, clipHeight - 24);
+
   return (
     <section className="arrangement">
-      <div className="arr-toolbar">
-        <button className="btn small" onClick={onImport} disabled={busy} title="Import an audio file onto the selected track">
-          <UploadSimple size={14} weight="regular" /> Import
-        </button>
-        <button className="btn small" onClick={() => onAddTrack("audio")} title="Add an audio track">
-          + Audio
-        </button>
-        <button className="btn small" onClick={() => onAddTrack("instrument")} title="Add an instrument (MIDI) track">
-          + MIDI
-        </button>
-        <span className="tool-sep" />
-        <button
-          className="btn small"
-          onClick={onSplit}
-          disabled={!canSplit}
-          title="Split the selected clip at the playhead"
-        >
-          Split
-        </button>
-        <button className="btn small" onClick={onDuplicate} disabled={!selectedClip} title="Duplicate the selected clip">
-          Duplicate
-        </button>
-        <button className="btn small" onClick={onDeleteClip} disabled={!selectedClip} title="Delete the selected clip">
-          Delete
-        </button>
-        <span className="tool-sep" />
-        <span className="snap">
-          snap
-          <button
-            className="snap-btn"
-            onClick={() => setSnap(snap === "bar" ? "beat" : snap === "beat" ? "off" : "bar")}
-            title="Snap: click to cycle bar / beat / off"
-          >
-            {snap}
-          </button>
-        </span>
-        <span className="tool-spacer" />
-        <button className="btn small" onClick={() => setPxPerBeat(Math.max(8, pxPerBeat / 1.3))} title="Zoom out">
-          <Minus size={14} weight="regular" />
-        </button>
-        <span className="zoom-label mono">{Math.round(pxPerBeat)} px/beat</span>
-        <button className="btn small" onClick={() => setPxPerBeat(Math.min(400, pxPerBeat * 1.3))} title="Zoom in">
-          <Plus size={14} weight="regular" />
-        </button>
-      </div>
-
       <div className="arr-scroll" ref={scroller}>
         <div className="arr-content" style={{ width: contentWidth }}>
           <div
-            className="arr-ruler"
+            className="ruler"
             onPointerDown={(event) => onSeek(snapBeat(beatAt(event.clientX), snap))}
             title="Click to move the playhead"
           >
             {Array.from({ length: bars }, (_, index) => (
-              <div className="arr-bar" key={index} style={{ width: BEATS_PER_BAR * pxPerBeat }}>
-                <span className="arr-bar-label mono">{index + 1}</span>
-                {pxPerBeat > 26 &&
-                  [1, 2, 3].map((beat) => (
-                    <span
-                      className="arr-beat-tick"
-                      key={beat}
-                      style={{ left: beat * pxPerBeat }}
-                    />
-                  ))}
-              </div>
+              <Fragment key={index}>
+                <i className="r-tick" style={{ left: index * barWidth }} />
+                <span className="r-num num" style={{ left: index * barWidth + 6 }}>
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+              </Fragment>
             ))}
-            <div className="arr-marker" style={{ left: playheadX }} />
           </div>
 
-          <div className="arr-lanes" style={{ "--beat-width": `${pxPerBeat * 4}px` } as React.CSSProperties}>
-            {project.tracks.length === 0 && (
-              <div className="arr-empty">
-                <p className="empty-note">No tracks yet.</p>
-                <p className="empty-sub">
-                  Add an audio track, then import a file or drag one onto the timeline.
-                </p>
-              </div>
-            )}
-            {project.tracks.map((track) => (
+          <div className="lanes" ref={lanesRef}>
+            {project.tracks.map((track, index) => (
               <div
                 key={track.id}
-                className={`lane${selectedTrack === track.id ? " selected" : ""}${
-                  track.muted ? " muted" : ""
+                className={`lane${index % 2 === 1 ? " alt" : ""}${
+                  selectedTrack === track.id ? " sel" : ""
                 }`}
-                style={{ height: track.height }}
                 onPointerDown={(event) => {
                   onSelectTrack(track.id);
                   onSeek(snapBeat(beatAt(event.clientX), snap));
@@ -326,38 +272,58 @@ export default function Arrangement({
                         className={`clip${selectedClip === clip.id ? " selected" : ""}${
                           asset?.missing ? " missing" : asset?.changed ? " changed" : ""
                         }`}
-                        style={{
-                          left: start * pxPerBeat,
-                          width,
-                          height: track.height - 12,
-                          borderColor: track.color,
-                          background: hexA(track.color, 0.16),
-                        }}
+                        style={{ left: start * pxPerBeat, width, height: clipHeight }}
                         onPointerDown={(event) => beginDrag(event, clip, track)}
-                        title={`${clip.name} — drag to move, edges to trim`}
+                        title={`${clip.name} - drag to move, edges to trim`}
                       >
+                        <div className="chead">
+                          <span>{clip.name}</span>
+                          <span className="cpos num">{positionLabel(start)}</span>
+                        </div>
                         <Waveform
                           asset={asset}
                           clip={{ ...clip, source_offset_sec: offset, duration_sec: duration }}
-                          width={width}
-                          height={track.height - 32}
-                          color={track.color}
+                          width={Math.max(1, width - 9)}
+                          height={waveHeight}
+                          color="#c6b8a6"
                         />
-                        <span className="clip-name">{clip.name}</span>
                         {asset?.missing && <span className="clip-state">sample missing</span>}
                         {!asset?.missing && asset?.changed && (
                           <span className="clip-state">sample changed</span>
                         )}
-                        <span className="clip-handle left" />
-                        <span className="clip-handle right" />
                       </div>
                     );
                   })}
               </div>
             ))}
-          </div>
 
-          <div className="arr-playhead" style={{ left: playheadX }} />
+            {project.tracks.length === 0 && (
+              <div className="arr-empty">
+                <p className="empty-note">No tracks yet</p>
+                <p className="empty-sub">
+                  Add an audio track, then import a file or drag one onto the timeline.
+                </p>
+              </div>
+            )}
+
+            <div className="lanes-overlay">
+              {Array.from({ length: bars }, (_, index) => (
+                <Fragment key={`bar-${index}`}>
+                  <i className="g-bar" style={{ left: index * barWidth }} />
+                  {[1, 2, 3].map((beat) => (
+                    <i
+                      className="g-beat"
+                      key={beat}
+                      style={{ left: index * barWidth + beat * pxPerBeat }}
+                    />
+                  ))}
+                </Fragment>
+              ))}
+              <div className="playhead" style={{ left: playheadX }}>
+                <i />
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

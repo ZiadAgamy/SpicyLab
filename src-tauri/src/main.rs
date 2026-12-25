@@ -130,6 +130,14 @@ fn pick_audio_file() -> Result<Option<String>, String> {
     Ok(picked.map(|path| path.display().to_string()))
 }
 
+/// `--window-size 1000x717`: pin the window size, for layout proofs.
+fn size_arg(args: &[String]) -> Option<(f64, f64)> {
+    let index = args.iter().position(|arg| arg == "--window-size")?;
+    let value = args.get(index + 1)?;
+    let (width, height) = value.split_once('x')?;
+    Some((width.parse().ok()?, height.parse().ok()?))
+}
+
 /// Window title carries the open project file name.
 fn project_title(path: &std::path::Path) -> String {
     let name = path
@@ -281,6 +289,13 @@ fn main() {
                 Err(_) => spicylab_engine::default_project_path(),
             };
             apply_title(app.handle(), &path);
+            if let (Some((width, height)), Some(window)) = (
+                size_arg(&std::env::args().collect::<Vec<_>>()),
+                app.get_webview_window("main"),
+            ) {
+                let _ = window.unmaximize();
+                let _ = window.set_size(tauri::LogicalSize::new(width, height));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

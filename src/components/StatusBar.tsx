@@ -1,4 +1,5 @@
 import type { EngineStatus } from "../lib/api";
+import { APP_VERSION } from "../lib/version";
 
 type Props = {
   status: EngineStatus | null;
@@ -9,38 +10,43 @@ type Props = {
 };
 
 export default function StatusBar({ status, error, notice, testTone, onToggleTestTone }: Props) {
-  const engine = status
+  const device = status
     ? status.error
-      ? `${status.device} · ${status.error}`
-      : `${status.device} · ${(status.sample_rate / 1000).toFixed(1)} kHz · ${
-          status.period_frames
-        } frames/period · ${status.paced_by}`
-    : "engine starting…";
+      ? "no device"
+      : status.headless
+        ? `${status.device} (null sink)`
+        : status.device
+    : "starting";
+
+  const rate = status
+    ? `${(status.sample_rate / 1000).toFixed(1)} kHz · ${status.period_frames} frames/period`
+    : "waiting for the engine";
 
   return (
     <footer className="statusbar">
-      <span className={`status-dot${error ? " bad" : ""}`} />
-      <span className="status-engine mono">{error ? `engine error: ${error}` : engine}</span>
+      <span className={`status-dot${error || status?.error ? " bad" : ""}`} />
+      <div className="dev" title={error ? `engine error: ${error}` : undefined}>
+        <span className="chip">ALSA</span>
+        <span className="dev-name">{device}</span>
+      </div>
+      <span className="rate" title={status ? `paced by ${status.paced_by}` : undefined}>
+        {rate}
+      </span>
 
       {notice && <span className="status-notice">{notice}</span>}
 
       <span className="spacer" />
 
-      <button
-        className={`btn ghost small${testTone ? " on" : ""}`}
-        onClick={onToggleTestTone}
-        title="Diagnostic: render a 440 Hz tone at -18 dBFS while the transport plays, so the master meter has real signal to show"
-      >
-        test tone
-      </button>
-      <span className="badge">
-        {status?.error
-          ? "ALSA · no device"
-          : status?.headless
-            ? "ALSA · null sink"
-            : `ALSA · ${status?.device ?? "default"}`}
-      </span>
-      <span className="badge subtle">{status?.host ?? "—"}</span>
+      <div className="right">
+        <button
+          className={`abtn${testTone ? " on" : ""}`}
+          onClick={onToggleTestTone}
+          title="Diagnostic: render a 440 Hz tone at -18 dBFS while the transport plays, so the master meter has real signal to show"
+        >
+          TEST TONE
+        </button>
+        <span className="ver">v{APP_VERSION}</span>
+      </div>
     </footer>
   );
 }

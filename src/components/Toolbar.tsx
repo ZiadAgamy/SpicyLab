@@ -1,0 +1,100 @@
+import { Minus, Plus } from "@phosphor-icons/react";
+import type { SnapMode, TrackKind } from "../lib/types";
+import { STEP_WEIGHT } from "../lib/icons";
+
+type Props = {
+  pxPerBeat: number;
+  setPxPerBeat: (n: number) => void;
+  snap: SnapMode;
+  setSnap: (mode: SnapMode) => void;
+  selectedClip: string | null;
+  canSplit: boolean;
+  onAddTrack: (kind: TrackKind) => void;
+  onSplit: () => void;
+  onDuplicate: () => void;
+  onDeleteClip: () => void;
+};
+
+/**
+ * The arrangement's control row. It sits above both the track column and the
+ * lanes so the two stay aligned. The design's mockup has no toolbar; these
+ * are the controls the app already had, restyled to its language.
+ */
+export default function Toolbar({
+  pxPerBeat,
+  setPxPerBeat,
+  snap,
+  setSnap,
+  selectedClip,
+  canSplit,
+  onAddTrack,
+  onSplit,
+  onDuplicate,
+  onDeleteClip,
+}: Props) {
+  return (
+    <div className="arr-toolbar">
+      <button className="abtn" onClick={() => onAddTrack("audio")} title="Add an audio track">
+        <Plus size={11} weight={STEP_WEIGHT} />
+        <span>AUDIO</span>
+      </button>
+      <button
+        className="abtn"
+        onClick={() => onAddTrack("instrument")}
+        title="Add an instrument (MIDI) track"
+      >
+        <Plus size={11} weight={STEP_WEIGHT} />
+        <span>MIDI</span>
+      </button>
+      <span className="grow" />
+      <button
+        className="abtn"
+        onClick={onSplit}
+        disabled={!canSplit}
+        title="Split the selected clip at the playhead"
+      >
+        <span>SPLIT</span>
+      </button>
+      <button
+        className="abtn"
+        onClick={onDuplicate}
+        disabled={!selectedClip}
+        title="Duplicate the selected clip"
+      >
+        <span>DUPLICATE</span>
+      </button>
+      <button
+        className="abtn"
+        onClick={onDeleteClip}
+        disabled={!selectedClip}
+        title="Delete the selected clip"
+      >
+        <span>DELETE</span>
+      </button>
+      <span className="grow" />
+      <button
+        className={`abtn${snap !== "off" ? " on" : ""}`}
+        onClick={() => setSnap(snap === "bar" ? "beat" : snap === "beat" ? "off" : "bar")}
+        title="Snap: click to cycle bar / beat / off"
+      >
+        <span>SNAP</span>
+        <span className="mono">{snap}</span>
+      </button>
+      <button
+        className="abtn"
+        onClick={() => setPxPerBeat(Math.max(8, pxPerBeat / 1.3))}
+        title="Zoom out"
+      >
+        <Minus size={11} weight={STEP_WEIGHT} />
+      </button>
+      <span className="zoom">{Math.round(pxPerBeat)} px/beat</span>
+      <button
+        className="abtn"
+        onClick={() => setPxPerBeat(Math.min(400, pxPerBeat * 1.3))}
+        title="Zoom in"
+      >
+        <Plus size={11} weight={STEP_WEIGHT} />
+      </button>
+    </div>
+  );
+}

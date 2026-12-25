@@ -13,8 +13,8 @@
         "title": "SpicyLab",
         "width": 1280,
         "height": 740,
-        "minWidth": 1024,
-        "minHeight": 660,
+        "minWidth": 860,
+        "minHeight": 600,
         "center": true,
         "resizable": true,
         "theme": "Dark"

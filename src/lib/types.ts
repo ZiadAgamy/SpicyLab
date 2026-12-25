@@ -75,7 +75,7 @@ export type Project = {
   master_gain: number;
 };
 
-export const TRACK_COLORS = ["#ff8a3d", "#4ea1ff", "#4ade80", "#c084fc", "#f472b6", "#facc15"];
+export const TRACK_COLORS = ["#d9382f", "#c08a3e", "#4e8f86", "#4e7fb0", "#8b6fae"];
 export const BEATS_PER_BAR = 4;
 
 export function newId(prefix: string): string {

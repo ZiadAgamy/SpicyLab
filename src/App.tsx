@@ -5,9 +5,9 @@ import type { EngineStatus, TransportState } from "./lib/api";
 import type { Clip, MediaAsset, Project, SnapMode, Track, TrackKind } from "./lib/types";
 import { TRACK_COLORS, clipLengthBeats, newId, snapBeat } from "./lib/types";
 import TopBar from "./components/TopBar";
-import Transport from "./components/Transport";
 import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
+import Toolbar from "./components/Toolbar";
 import Mixer from "./components/Mixer";
 import Splash from "./components/Splash";
 import StatusBar from "./components/StatusBar";
@@ -46,7 +46,7 @@ export default function App() {
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
-  const [pxPerBeat, setPxPerBeat] = useState(42);
+  const [pxPerBeat, setPxPerBeat] = useState(16);
   const [snap, setSnap] = useState<SnapMode>("bar");
   const [busy, setBusy] = useState(false);
   const [saveState, setSaveState] = useState("not saved yet");
@@ -66,6 +66,21 @@ export default function App() {
     setNotice(text);
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     noticeTimer.current = text ? window.setTimeout(() => setNotice(null), 12000) : null;
+  }, []);
+
+  const saveNow = useCallback(() => {
+    const current = projectRef.current;
+    if (!current) return;
+    setSaveState("saving...");
+    api
+      .projectSave(current)
+      .then(() => {
+        const now = new Date();
+        setSaveState(
+          `saved ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`
+        );
+      })
+      .catch((e) => setSaveState(`not saved: ${String(e)}`));
   }, []);
 
   const mutate = useCallback(
@@ -559,13 +574,29 @@ export default function App() {
   return (
     <div className="app">
       <Splash visible={!ready} error={null} />
-      <TopBar projectName={project.name} saveState={saveState} />
-      <Transport
+      <TopBar
+        projectName={project.name}
+        saveState={saveState}
         transport={transport}
         meterDb={meterDb}
         onPlay={onPlay}
         onStop={onStop}
         onTempo={onTempo}
+        onImport={importClick}
+        onSave={saveNow}
+        busy={busy}
+      />
+      <Toolbar
+        pxPerBeat={pxPerBeat}
+        setPxPerBeat={setPxPerBeat}
+        snap={snap}
+        setSnap={setSnap}
+        selectedClip={selectedClip}
+        canSplit={canSplit}
+        onAddTrack={addTrack}
+        onSplit={splitAtPlayhead}
+        onDuplicate={duplicateClip}
+        onDeleteClip={deleteClip}
       />
       <main className="main">
         <TrackHeaders
@@ -584,23 +615,14 @@ export default function App() {
           project={project}
           transport={transport}
           pxPerBeat={pxPerBeat}
-          setPxPerBeat={setPxPerBeat}
           snap={snap}
-          setSnap={setSnap}
           selectedClip={selectedClip}
           selectedTrack={selectedTrack}
-          busy={busy}
           onSelectClip={setSelectedClip}
           onSelectTrack={setSelectedTrack}
           onSeek={onSeek}
           onMoveClip={moveClip}
           onTrimClip={trimClip}
-          onImport={importClick}
-          onAddTrack={addTrack}
-          onSplit={splitAtPlayhead}
-          onDuplicate={duplicateClip}
-          onDeleteClip={deleteClip}
-          canSplit={canSplit}
           onDropFiles={dropFiles}
         />
       </main>
