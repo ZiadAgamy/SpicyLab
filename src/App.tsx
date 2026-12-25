@@ -46,6 +46,7 @@ export default function App() {
   const [transport, setTransport] = useState<TransportState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [tapping, setTapping] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
@@ -386,6 +387,62 @@ export default function App() {
     },
     [mutate]
   );
+
+  // Tap tempo. Each press adds an interval; the tempo is the average of the
+  // last few, the engine follows on every tap so the metronome locks while he
+  // taps, and the whole burst lands in the history as one entry when it stops.
+  const tapRef = useRef<{
+    times: number[];
+    base: Project | null;
+    timer: number | null;
+  }>({ times: [], base: null, timer: null });
+
+  const endTapBurst = useCallback(() => {
+    const tap = tapRef.current;
+    if (tap.timer !== null) {
+      window.clearTimeout(tap.timer);
+      tap.timer = null;
+    }
+    const finalProject = projectRef.current;
+    if (
+      tap.base &&
+      finalProject &&
+      tap.times.length >= 2 &&
+      tap.base.tempo !== finalProject.tempo
+    ) {
+      history.current.push(tap.base, false);
+      syncHistory();
+      persist(finalProject);
+    }
+    tap.times = [];
+    tap.base = null;
+    setTapping(false);
+  }, [persist, syncHistory]);
+
+  const onTapTempo = useCallback(() => {
+    const now = performance.now();
+    const tap = tapRef.current;
+    const last = tap.times[tap.times.length - 1];
+    if (tap.times.length === 0 || last === undefined || now - last > 2000) {
+      tap.times = [];
+      tap.base = projectRef.current;
+    }
+    tap.times.push(now);
+    if (tap.times.length > 6) tap.times.shift();
+    setTapping(true);
+    if (tap.times.length >= 2) {
+      const times = tap.times;
+      const intervals: number[] = [];
+      for (let i = 1; i < times.length; i += 1) intervals.push(times[i] - times[i - 1]);
+      const average = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
+      const bpm = Math.min(300, Math.max(20, Math.round((60000 / average) * 10) / 10));
+      void api.setTempo(bpm).then(setTransport).catch(() => undefined);
+      const current = projectRef.current;
+      if (current) applyProject({ ...current, tempo: bpm });
+    }
+    if (tap.timer !== null) window.clearTimeout(tap.timer);
+    tap.timer = window.setTimeout(() => endTapBurst(), 2000);
+  }, [applyProject, endTapBurst]);
 
   const onToggleTestTone = useCallback(async () => {
     try {
@@ -987,6 +1044,8 @@ export default function App() {
         canUndo={historyDepth.undo > 0}
         canRedo={historyDepth.redo > 0}
         onTempo={onTempo}
+        onTapTempo={onTapTempo}
+        tapping={tapping}
         onExport={() => setExportOpen(true)}
         onImport={importClick}
         onSave={saveNow}

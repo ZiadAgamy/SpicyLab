@@ -1896,3 +1896,32 @@ input {
   border-color: var(--st-line-hover);
   color: var(--txt);
 }
+
+/* ---- tap tempo ---- */
+.top .tap {
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--st-line);
+  background: transparent;
+  color: var(--txt2);
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
+}
+.top .tap:hover {
+  border-color: var(--st-line-hover);
+  color: var(--txt);
+}
+.top .tap.on {
+  border-color: var(--st-sel-line);
+  background: var(--st-sel-fill);
+  color: var(--txt);
+}
+.top .tap:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 2px;
+}

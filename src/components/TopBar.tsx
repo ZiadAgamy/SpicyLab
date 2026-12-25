@@ -33,6 +33,8 @@ type Props = {
   canUndo: boolean;
   canRedo: boolean;
   onTempo: (bpm: number) => void;
+  onTapTempo: () => void;
+  tapping: boolean;
   onImport: () => void;
   onExport: () => void;
   onSave: () => void;
@@ -78,6 +80,8 @@ export default function TopBar({
   canUndo,
   canRedo,
   onTempo,
+  onTapTempo,
+  tapping,
   onImport,
   onExport,
   onSave,
@@ -216,6 +220,14 @@ export default function TopBar({
             title="Project tempo in BPM (20-300)"
           />
           <u>BPM</u>
+          <button
+            className={`tap${tapping ? " on" : ""}`}
+            onClick={onTapTempo}
+            title="Tap in time with what you hear: the tempo follows your taps"
+            aria-label="Tap tempo"
+          >
+            TAP
+          </button>
         </span>
       </div>
 
