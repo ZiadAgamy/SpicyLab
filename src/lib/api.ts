@@ -39,6 +39,18 @@ export const projectSave = (project: Project) => invoke<Project>("project_save",
 export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });
 export const pickAudioFile = () => invoke<string | null>("pick_audio_file");
 
+export type MixerState = {
+  master_peak_db: number;
+  tracks: { id: string; peak_db: number }[];
+};
+
+export const mixerState = () => invoke<MixerState>("mixer_state");
+export const noteOn = (trackId: string, note: number) =>
+  invoke<void>("note_on", { trackId, note });
+export const noteOff = (trackId: string, note: number) =>
+  invoke<void>("note_off", { trackId, note });
+export const setMasterGain = (gain: number) => invoke<void>("set_master_gain", { gain });
+
 export function formatPosition(t: TransportState | null): string {
   const bars = t ? t.bars : 1;
   const beat = t ? t.beat_in_bar : 1;

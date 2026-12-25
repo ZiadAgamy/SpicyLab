@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use spicylab_engine::project::{Clip, MediaAsset, Project, Track};
-use spicylab_engine::{EngineHandle, EngineStatus, TransportState};
+use spicylab_engine::{EngineHandle, EngineStatus, MixerState, TransportState};
 use tauri::State;
 
 struct AppState {
@@ -66,6 +66,29 @@ fn set_test_tone(on: bool, state: State<'_, AppState>) -> Result<TransportState,
 }
 
 #[tauri::command]
+fn mixer_state(state: State<'_, AppState>) -> Result<MixerState, String> {
+    state.engine().map(|engine| engine.mixer_state())
+}
+
+#[tauri::command]
+fn note_on(track_id: String, note: u8, state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.note_on(&track_id, note);
+    Ok(())
+}
+
+#[tauri::command]
+fn note_off(track_id: String, note: u8, state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.note_off(&track_id, note);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_master_gain(gain: f32, state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.set_master_gain(gain);
+    Ok(())
+}
+
+#[tauri::command]
 fn project_load(state: State<'_, AppState>) -> Result<Project, String> {
     state.engine()?.load_project()
 }
@@ -112,6 +135,11 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
             muted: false,
             solo: false,
             height: 96,
+            gain: 1.0,
+            pan: 0.0,
+            filter: Default::default(),
+            delay: Default::default(),
+            synth: Default::default(),
         });
     }
     let track_id = project
@@ -186,7 +214,11 @@ fn main() {
             project_load,
             project_save,
             import_audio,
-            pick_audio_file
+            pick_audio_file,
+            mixer_state,
+            note_on,
+            note_off,
+            set_master_gain
         ])
         .run(tauri::generate_context!())
         .expect("error while running the SpicyLab window");

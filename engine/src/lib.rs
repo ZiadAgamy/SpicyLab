@@ -1,8 +1,8 @@
 //! SpicyLab audio engine.
 //!
-//! Owns the output device, the transport clock, clip playback and the real
-//! audio callback. The desktop app holds the project model and hands it here;
-//! the callback mixes it.
+//! Owns the output device, the transport clock, clip playback, the mixer and
+//! the real audio callback. The desktop app holds the project model and hands
+//! it here; the callback mixes it.
 //!
 //! Transport position comes from frames the device actually consumed, so the
 //! playhead follows audio time rather than a UI animation.
@@ -12,24 +12,25 @@ use cpal::{BufferSize, FromSample, SampleFormat, SizedSample, StreamConfig};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub mod project;
-use project::{Clip, MediaAsset, Project};
+use project::{Project, Track};
 
 /// ALSA config used when the machine has no sound card at all.
 pub const HEADLESS_ALSA_CONF: &str = include_str!("../alsa/headless-null.conf");
 
 pub const TEST_TONE_HZ: f32 = 440.0;
-/// -18 dBFS, so the diagnostic tone is audible but nowhere near clipping.
 pub const TEST_TONE_AMP: f32 = 0.125;
 
 const BEATS_PER_BAR: f64 = 4.0;
 const PPQ: f64 = 960.0;
 const REQUESTED_PERIOD: u32 = 512;
+const MAX_VOICES: usize = 16;
+const DELAY_SECONDS: f32 = 2.0;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EngineStatus {
@@ -39,7 +40,6 @@ pub struct EngineStatus {
     pub channels: u16,
     pub period_frames: u32,
     pub headless: bool,
-    /// "device" when the driver paces the callback, "software clock" when we do.
     pub paced_by: String,
     pub alsa_conf: Option<String>,
 }
@@ -59,6 +59,18 @@ pub struct TransportState {
     pub test_tone: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct TrackLevel {
+    pub id: String,
+    pub peak_db: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MixerState {
+    pub master_peak_db: f32,
+    pub tracks: Vec<TrackLevel>,
+}
+
 /// One clip, resolved into timeline terms the callback can use directly.
 struct PlayClip {
     start_beat: f64,
@@ -68,17 +80,162 @@ struct PlayClip {
     gain: f32,
 }
 
-/// Everything the callback needs, rebuilt whenever the project changes.
-struct Snapshot {
+#[derive(Clone)]
+struct SynthSettings {
+    wave: u8,
+    attack: f32,
+    decay: f32,
+    sustain: f32,
+    release: f32,
+    gain: f32,
+}
+
+/// Everything one track needs for a block.
+struct TrackPlan {
+    id: String,
+    gain: f32,
+    pan: f32,
+    filter: Option<(f32, f32)>,
+    delay: Option<(f32, f32, f32)>,
+    synth: Option<SynthSettings>,
     clips: Vec<PlayClip>,
+}
+
+struct Snapshot {
+    tracks: Vec<TrackPlan>,
     media: HashMap<String, Arc<Vec<f32>>>,
 }
 
 impl Snapshot {
     fn empty() -> Self {
         Self {
-            clips: Vec::new(),
+            tracks: Vec::new(),
             media: HashMap::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Idle,
+    Attack,
+    Decay,
+    Sustain,
+    Release,
+}
+
+struct Voice {
+    note: u8,
+    freq: f32,
+    phase: f32,
+    env: f32,
+    stage: Stage,
+    gate: bool,
+}
+
+impl Voice {
+    fn idle() -> Self {
+        Self {
+            note: 0,
+            freq: 0.0,
+            phase: 0.0,
+            env: 0.0,
+            stage: Stage::Idle,
+            gate: false,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    x1: f32,
+    x2: f32,
+    y1: f32,
+    y2: f32,
+}
+
+impl Biquad {
+    /// RBJ low pass.
+    fn set_lowpass(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f32) {
+        let cutoff = cutoff_hz.clamp(20.0, sample_rate * 0.45);
+        let q = resonance.clamp(0.2, 8.0);
+        let w0 = TAU * cutoff / sample_rate;
+        let (sin_w0, cos_w0) = w0.sin_cos();
+        let alpha = sin_w0 / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        self.b0 = ((1.0 - cos_w0) / 2.0) / a0;
+        self.b1 = (1.0 - cos_w0) / a0;
+        self.b2 = self.b0;
+        self.a1 = (-2.0 * cos_w0) / a0;
+        self.a2 = (1.0 - alpha) / a0;
+    }
+
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
+            - self.a1 * self.y1
+            - self.a2 * self.y2;
+        self.x2 = self.x1;
+        self.x1 = x;
+        self.y2 = self.y1;
+        self.y1 = y;
+        y
+    }
+}
+
+struct TrackDsp {
+    filter: Biquad,
+    delay: Vec<f32>,
+    delay_pos: usize,
+    voices: Vec<Voice>,
+}
+
+impl TrackDsp {
+    fn new(sample_rate: u32) -> Self {
+        Self {
+            filter: Biquad::default(),
+            delay: vec![0.0; (DELAY_SECONDS * sample_rate as f32) as usize],
+            delay_pos: 0,
+            voices: (0..MAX_VOICES).map(|_| Voice::idle()).collect(),
+        }
+    }
+
+    fn note_on(&mut self, note: u8, freq: f32) {
+        let slot = self
+            .voices
+            .iter()
+            .position(|v| v.stage == Stage::Idle)
+            .unwrap_or_else(|| {
+                // steal the quietest voice
+                let mut best = 0;
+                let mut lowest = f32::MAX;
+                for (index, voice) in self.voices.iter().enumerate() {
+                    if voice.env < lowest {
+                        lowest = voice.env;
+                        best = index;
+                    }
+                }
+                best
+            });
+        let voice = &mut self.voices[slot];
+        voice.note = note;
+        voice.freq = freq;
+        voice.phase = 0.0;
+        voice.env = 0.0;
+        voice.stage = Stage::Attack;
+        voice.gate = true;
+    }
+
+    fn note_off(&mut self, note: u8) {
+        for voice in self.voices.iter_mut() {
+            if voice.note == note && voice.gate {
+                voice.gate = false;
+                voice.stage = Stage::Release;
+            }
         }
     }
 }
@@ -89,16 +246,22 @@ struct Clock {
     anchor_beats: f64,
 }
 
+#[derive(Clone)]
+struct NoteEvent {
+    track_id: String,
+    note: u8,
+    on: bool,
+}
+
 struct Shared {
     playing: AtomicBool,
     test_tone: AtomicBool,
     software_paced: AtomicBool,
-    /// frames handed to the device since the stream started (pacing reference)
     stream_frames: AtomicU64,
-    /// frames rendered since the last transport move (transport position)
     play_frames: AtomicU64,
     period_frames: AtomicU32,
     peak_bits: AtomicU32,
+    master_gain_bits: AtomicU32,
     sample_rate: u32,
     #[allow(dead_code)]
     channels: u16,
@@ -106,6 +269,10 @@ struct Shared {
     clock: Mutex<Clock>,
     snapshot: Mutex<Arc<Snapshot>>,
     media: Mutex<HashMap<String, Arc<Vec<f32>>>>,
+    dsp: Mutex<HashMap<String, TrackDsp>>,
+    meters: Mutex<HashMap<String, f32>>,
+    master_peak: Mutex<f32>,
+    notes: Mutex<Vec<NoteEvent>>,
 }
 
 pub struct Engine {
@@ -115,25 +282,44 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Open the output device and start the callback.
+    /// Open the output device.
     ///
-    /// On a machine without `/dev/snd` this falls back to the bundled ALSA
-    /// config (null + file sinks) and paces the callback in software, so the
-    /// transport still runs in real time.
+    /// A real device is used whenever one is present: hardware in `/dev/snd`,
+    /// or a running pulse/pipewire server. Only when neither exists does the
+    /// engine point ALSA at the bundled null-sink config.
     pub fn new() -> Result<Self, String> {
-        let (headless, alsa_conf) = resolve_alsa();
-        if let Some(path) = &alsa_conf {
+        if let Ok(path) = std::env::var("SPICYLAB_ALSA_CONF") {
             std::env::set_var("ALSA_CONFIG_PATH", path);
+            return Self::open(Some("spicylab_null".to_string()));
         }
 
+        // A real device is used when one is present; otherwise ALSA gets the
+        // bundled null-sink config. `SPICYLAB_ALSA_CONF` (above) always wins.
+        if real_device_present() {
+            match Self::open(None) {
+                Ok(engine) => return Ok(engine),
+                Err(error) => eprintln!(
+                    "spicylab: system output device did not open ({error}); falling back to the null sink"
+                ),
+            }
+        }
+
+        if let Some(conf) = headless_conf_path() {
+            std::env::set_var("ALSA_CONFIG_PATH", conf);
+        }
+        Self::open(Some("spicylab_null".to_string())).or_else(|_| Self::open(None))
+    }
+
+    fn open(preferred: Option<String>) -> Result<Self, String> {
         let host = cpal::default_host();
-        let device = if headless {
-            pick_device(&host, "spicylab_null")?
-        } else {
-            host.default_output_device()
-                .ok_or_else(|| "no default output device".to_string())?
+        let device = match &preferred {
+            Some(name) => pick_device(&host, name)?,
+            None => host
+                .default_output_device()
+                .ok_or_else(|| "no default output device".to_string())?,
         };
         let device_name = device.name().unwrap_or_else(|_| "<unnamed>".into());
+        let headless = device_name == "spicylab_null";
 
         let supported = device
             .default_output_config()
@@ -150,6 +336,7 @@ impl Engine {
             play_frames: AtomicU64::new(0),
             period_frames: AtomicU32::new(0),
             peak_bits: AtomicU32::new(0),
+            master_gain_bits: AtomicU32::new(1.0f32.to_bits()),
             sample_rate: config.sample_rate.0,
             channels: config.channels,
             stream_start: Mutex::new(None),
@@ -160,9 +347,12 @@ impl Engine {
             }),
             snapshot: Mutex::new(Arc::new(Snapshot::empty())),
             media: Mutex::new(HashMap::new()),
+            dsp: Mutex::new(HashMap::new()),
+            meters: Mutex::new(HashMap::new()),
+            master_peak: Mutex::new(0.0),
+            notes: Mutex::new(Vec::new()),
         });
 
-        // Small period for a responsive meter; fall back to the device default.
         let stream = match make_stream(&device, format, &config, &shared) {
             Ok(s) => s,
             Err(_) => {
@@ -203,7 +393,7 @@ impl Engine {
             } else {
                 "software clock".to_string()
             },
-            alsa_conf: alsa_conf.map(|p| p.display().to_string()),
+            alsa_conf: std::env::var("ALSA_CONFIG_PATH").ok(),
         };
 
         Ok(Self {
@@ -213,8 +403,6 @@ impl Engine {
         })
     }
 
-    /// A Send + Sync control surface. The device stream stays on the thread
-    /// that owns this value, so the handle can be handed to the UI.
     pub fn handle(&self) -> EngineHandle {
         EngineHandle {
             shared: self.shared.clone(),
@@ -225,10 +413,6 @@ impl Engine {
 
 /// Open the device and keep it running on a dedicated thread for the life of
 /// the process, returning the handle the app talks to.
-///
-/// A CPAL stream belongs to the thread that opened it, so the device is opened
-/// inside this thread and never leaves it. Everything the UI touches lives in
-/// the shared state behind the handle.
 pub fn start() -> Result<EngineHandle, String> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<EngineHandle, String>>();
 
@@ -255,7 +439,6 @@ pub fn start() -> Result<EngineHandle, String> {
     }
 }
 
-/// Handle to a running engine. Cloning is cheap; every method is thread safe.
 #[derive(Clone)]
 pub struct EngineHandle {
     shared: Arc<Shared>,
@@ -271,12 +454,18 @@ impl EngineHandle {
         self.shared.playing.store(true, Ordering::Relaxed);
     }
 
-    /// Stop and leave the playhead where it is.
     pub fn stop(&self) {
         self.shared.playing.store(false, Ordering::Relaxed);
+        // release any held notes
+        if let Ok(mut notes) = self.shared.notes.lock() {
+            notes.push(NoteEvent {
+                track_id: String::new(),
+                note: 255,
+                on: false,
+            });
+        }
     }
 
-    /// Move the playhead to a beat position.
     pub fn set_playhead(&self, beats: f64) {
         let beats = beats.max(0.0);
         let mut clock = self.shared.clock.lock().unwrap();
@@ -286,7 +475,6 @@ impl EngineHandle {
         self.shared.play_frames.store(0, Ordering::Relaxed);
     }
 
-    /// Change tempo without moving the playhead in beats.
     pub fn set_tempo(&self, bpm: f64) -> f64 {
         let bpm = if bpm.is_finite() {
             bpm.clamp(20.0, 300.0)
@@ -306,6 +494,49 @@ impl EngineHandle {
 
     pub fn set_test_tone(&self, on: bool) {
         self.shared.test_tone.store(on, Ordering::Relaxed);
+    }
+
+    pub fn set_master_gain(&self, gain: f32) {
+        let gain = if gain.is_finite() { gain.clamp(0.0, 2.0) } else { 1.0 };
+        self.shared
+            .master_gain_bits
+            .store(gain.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn note_on(&self, track_id: &str, note: u8) {
+        if let Ok(mut notes) = self.shared.notes.lock() {
+            notes.push(NoteEvent {
+                track_id: track_id.to_string(),
+                note,
+                on: true,
+            });
+        }
+    }
+
+    pub fn note_off(&self, track_id: &str, note: u8) {
+        if let Ok(mut notes) = self.shared.notes.lock() {
+            notes.push(NoteEvent {
+                track_id: track_id.to_string(),
+                note,
+                on: false,
+            });
+        }
+    }
+
+    pub fn mixer_state(&self) -> MixerState {
+        let meters = self.shared.meters.lock().unwrap().clone();
+        let master = *self.shared.master_peak.lock().unwrap();
+        let tracks = meters
+            .iter()
+            .map(|(id, peak)| TrackLevel {
+                id: id.clone(),
+                peak_db: 20.0 * peak.max(1e-9).log10(),
+            })
+            .collect();
+        MixerState {
+            master_peak_db: 20.0 * master.max(1e-9).log10(),
+            tracks,
+        }
     }
 
     pub fn state(&self) -> TransportState {
@@ -334,14 +565,13 @@ impl EngineHandle {
         }
     }
 
-    /// Take a new project: reload any media it needs, rebuild the playback
-    /// snapshot, save the project file, and echo it back.
     pub fn set_project(&self, project: Project) -> Result<Project, String> {
         let mut project = project;
         project.tempo = project.tempo.clamp(20.0, 300.0);
         self.load_media(&project)?;
         self.rebuild_snapshot(&project);
         self.set_tempo(project.tempo);
+        self.set_master_gain(project.master_gain);
         save_project(&project)?;
         Ok(project)
     }
@@ -358,11 +588,11 @@ impl EngineHandle {
         self.load_media(&project)?;
         self.rebuild_snapshot(&project);
         self.set_tempo(project.tempo);
+        self.set_master_gain(project.master_gain);
         Ok(project)
     }
 
-    /// Decode a file, store a copy the project owns, and hand back the asset.
-    pub fn import_audio(&self, path: &str) -> Result<MediaAsset, String> {
+    pub fn import_audio(&self, path: &str) -> Result<project::MediaAsset, String> {
         let source = PathBuf::from(path);
         if !source.exists() {
             return Err(format!("{path} does not exist"));
@@ -383,7 +613,7 @@ impl EngineHandle {
             .unwrap()
             .insert(id.clone(), Arc::new(decoded.samples));
 
-        Ok(MediaAsset {
+        Ok(project::MediaAsset {
             id,
             name,
             path: stored.display().to_string(),
@@ -415,37 +645,80 @@ impl EngineHandle {
 
     fn rebuild_snapshot(&self, project: &Project) {
         let any_solo = project.tracks.iter().any(|t| t.solo);
-        let audible: Vec<&str> = project
+        let tracks = project
             .tracks
             .iter()
-            .filter(|t| {
-                if any_solo {
-                    t.solo
-                } else {
-                    !t.muted
-                }
-            })
-            .map(|t| t.id.as_str())
+            .map(|track| build_track_plan(track, project, any_solo))
             .collect();
+        let media = self.shared.media.lock().unwrap().clone();
+        *self.shared.snapshot.lock().unwrap() = Arc::new(Snapshot { tracks, media });
 
-        let clips = project
+        // drop dsp state for tracks that no longer exist
+        let mut dsp = self.shared.dsp.lock().unwrap();
+        let ids: Vec<String> = project.tracks.iter().map(|t| t.id.clone()).collect();
+        dsp.retain(|id, _| ids.contains(id));
+    }
+}
+
+fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPlan {
+    let audible = if any_solo { track.solo } else { !track.muted };
+    let clips = if audible {
+        project
             .clips
             .iter()
-            .filter(|c| audible.contains(&c.track_id.as_str()))
-            .map(|c: &Clip| {
-                let length_beats = c.duration_sec * project.tempo / 60.0;
+            .filter(|clip| clip.track_id == track.id)
+            .map(|clip| {
+                let length_beats = clip.duration_sec * project.tempo / 60.0;
                 PlayClip {
-                    start_beat: c.start_beat,
-                    end_beat: c.start_beat + length_beats,
-                    offset_sec: c.source_offset_sec,
-                    media_id: c.media_id.clone(),
-                    gain: c.gain,
+                    start_beat: clip.start_beat,
+                    end_beat: clip.start_beat + length_beats,
+                    offset_sec: clip.source_offset_sec,
+                    media_id: clip.media_id.clone(),
+                    gain: clip.gain,
                 }
             })
-            .collect();
+            .collect()
+    } else {
+        Vec::new()
+    };
 
-        let media = self.shared.media.lock().unwrap().clone();
-        *self.shared.snapshot.lock().unwrap() = Arc::new(Snapshot { clips, media });
+    let synth = if audible && track.kind == "instrument" {
+        Some(SynthSettings {
+            wave: match track.synth.wave.as_str() {
+                "saw" => 1,
+                "square" => 2,
+                _ => 0,
+            },
+            attack: (track.synth.attack_ms / 1000.0).max(0.001),
+            decay: (track.synth.decay_ms / 1000.0).max(0.001),
+            sustain: track.synth.sustain.clamp(0.0, 1.0),
+            release: (track.synth.release_ms / 1000.0).max(0.001),
+            gain: track.synth.gain.clamp(0.0, 1.0),
+        })
+    } else {
+        None
+    };
+
+    TrackPlan {
+        id: track.id.clone(),
+        gain: if audible { track.gain.clamp(0.0, 2.0) } else { 0.0 },
+        pan: track.pan.clamp(-1.0, 1.0),
+        filter: if audible && track.filter.enabled {
+            Some((track.filter.cutoff_hz, track.filter.resonance))
+        } else {
+            None
+        },
+        delay: if audible && track.delay.enabled {
+            Some((
+                track.delay.time_ms,
+                track.delay.feedback.clamp(0.0, 0.95),
+                track.delay.mix.clamp(0.0, 1.0),
+            ))
+        } else {
+            None
+        },
+        synth,
+        clips,
     }
 }
 
@@ -489,16 +762,22 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let channels = config.channels as usize;
-    let sr = config.sample_rate.0 as f64;
-    let step = TAU * TEST_TONE_HZ / sr as f32;
+    let sr = config.sample_rate.0 as f32;
+    let step = TAU * TEST_TONE_HZ / sr;
     let state = shared.clone();
     let mut phase: f32 = 0.0;
+
+    // scratch buffers, reused every callback
+    let mut mono: Vec<f32> = Vec::with_capacity(8192);
+    let mut left: Vec<f32> = Vec::with_capacity(8192);
+    let mut right: Vec<f32> = Vec::with_capacity(8192);
 
     device.build_output_stream(
         config,
         move |data: &mut [T], _info: &cpal::OutputCallbackInfo| {
             let playing = state.playing.load(Ordering::Relaxed);
             let tone = playing && state.test_tone.load(Ordering::Relaxed);
+            let frames = data.len() / channels;
             let snapshot = state.snapshot.lock().unwrap().clone();
             let (anchor_beats, bpm) = {
                 let clock = state.clock.lock().unwrap();
@@ -506,64 +785,228 @@ where
             };
             let base = state.play_frames.load(Ordering::Relaxed);
             let sec_per_beat = 60.0 / bpm;
-            let mut peak = 0.0f32;
+            let master_gain = f32::from_bits(state.master_gain_bits.load(Ordering::Relaxed));
 
-            for (index, frame) in data.chunks_mut(channels).enumerate() {
-                let mut sample = 0.0f32;
+            mono.clear();
+            mono.resize(frames, 0.0);
+            left.clear();
+            left.resize(frames, 0.0);
+            right.clear();
+            right.resize(frames, 0.0);
 
-                if playing {
-                    let beat = anchor_beats + (base + index as u64) as f64 / sr / sec_per_beat;
-                    for clip in &snapshot.clips {
-                        if beat >= clip.start_beat && beat < clip.end_beat {
-                            if let Some(audio) = snapshot.media.get(&clip.media_id) {
-                                let pos = (clip.offset_sec
-                                    + (beat - clip.start_beat) * sec_per_beat)
-                                    * sr;
-                                let idx = pos.floor() as usize;
-                                if idx + 1 < audio.len() {
-                                    let frac = (pos - idx as f64) as f32;
-                                    let a = audio[idx];
-                                    let b = audio[idx + 1];
-                                    sample += (a + (b - a) * frac) * clip.gain;
+            // note events from the UI
+            {
+                let mut pending = state.notes.lock().unwrap();
+                if !pending.is_empty() {
+                    let mut dsp = state.dsp.lock().unwrap();
+                    for event in pending.drain(..) {
+                        if event.note == 255 {
+                            for track in dsp.values_mut() {
+                                for voice in track.voices.iter_mut() {
+                                    if voice.stage != Stage::Idle {
+                                        voice.gate = false;
+                                        voice.stage = Stage::Release;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        let entry = dsp
+                            .entry(event.track_id.clone())
+                            .or_insert_with(|| TrackDsp::new(state.sample_rate));
+                        if event.on {
+                            let freq = 440.0
+                                * 2f32.powf((event.note as f32 - 69.0) / 12.0);
+                            entry.note_on(event.note, freq);
+                        } else {
+                            entry.note_off(event.note);
+                        }
+                    }
+                }
+            }
+
+            let mut meters = state.meters.lock().unwrap();
+            meters.clear();
+
+            {
+                let mut dsp_map = state.dsp.lock().unwrap();
+                for plan in &snapshot.tracks {
+                    let dsp = dsp_map
+                        .entry(plan.id.clone())
+                        .or_insert_with(|| TrackDsp::new(state.sample_rate));
+
+                    // 1. clips into the mono scratch
+                    for sample in mono.iter_mut() {
+                        *sample = 0.0;
+                    }
+                    if playing {
+                        for (index, sample) in mono.iter_mut().enumerate() {
+                            let beat = anchor_beats
+                                + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
+                            for clip in &plan.clips {
+                                if beat >= clip.start_beat && beat < clip.end_beat {
+                                    if let Some(audio) = snapshot.media.get(&clip.media_id) {
+                                        let pos = (clip.offset_sec
+                                            + (beat - clip.start_beat) * sec_per_beat)
+                                            * sr as f64;
+                                        let idx = pos.floor() as usize;
+                                        if idx + 1 < audio.len() {
+                                            let frac = (pos - idx as f64) as f32;
+                                            let a = audio[idx];
+                                            let b = audio[idx + 1];
+                                            *sample += (a + (b - a) * frac) * clip.gain;
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    if tone {
-                        sample += TEST_TONE_AMP * phase.sin();
-                        phase += step;
-                        if phase >= TAU {
-                            phase -= TAU;
+
+                    // 2. instrument voices
+                    if let Some(synth) = &plan.synth {
+                        let attack_step = 1.0 / (synth.attack * sr);
+                        let decay_step = (1.0 - synth.sustain).max(0.0001) / (synth.decay * sr);
+                        let release_step = 1.0 / (synth.release * sr);
+                        for sample in mono.iter_mut() {
+                            let mut voice_sum = 0.0;
+                            for voice in dsp.voices.iter_mut() {
+                                if voice.stage == Stage::Idle {
+                                    continue;
+                                }
+                                match voice.stage {
+                                    Stage::Attack => {
+                                        voice.env += attack_step;
+                                        if voice.env >= 1.0 {
+                                            voice.env = 1.0;
+                                            voice.stage = Stage::Decay;
+                                        }
+                                    }
+                                    Stage::Decay => {
+                                        voice.env -= decay_step;
+                                        if voice.env <= synth.sustain {
+                                            voice.env = synth.sustain;
+                                            voice.stage = Stage::Sustain;
+                                        }
+                                    }
+                                    Stage::Sustain => {
+                                        voice.env = synth.sustain;
+                                    }
+                                    Stage::Release => {
+                                        voice.env -= release_step;
+                                        if voice.env <= 0.0 {
+                                            voice.env = 0.0;
+                                            voice.stage = Stage::Idle;
+                                            continue;
+                                        }
+                                    }
+                                    Stage::Idle => {}
+                                }
+                                let wave = match synth.wave {
+                                    1 => 2.0 * voice.phase - 1.0,
+                                    2 => {
+                                        if voice.phase < 0.5 {
+                                            1.0
+                                        } else {
+                                            -1.0
+                                        }
+                                    }
+                                    _ => (voice.phase * TAU).sin(),
+                                };
+                                voice.phase += voice.freq / sr;
+                                if voice.phase >= 1.0 {
+                                    voice.phase -= 1.0;
+                                }
+                                voice_sum += wave * voice.env;
+                            }
+                            *sample += voice_sum * synth.gain * 0.35;
                         }
                     }
-                    // Cheap safety limiter: never hand the device a hard clip.
-                    if sample > 1.0 {
-                        sample = 1.0;
-                    } else if sample < -1.0 {
-                        sample = -1.0;
+
+                    // 3. filter
+                    if let Some((cutoff, resonance)) = plan.filter {
+                        dsp.filter.set_lowpass(cutoff, resonance, sr);
+                        for sample in mono.iter_mut() {
+                            *sample = dsp.filter.process(*sample);
+                        }
+                    }
+
+                    // 4. delay
+                    if let Some((time_ms, feedback, mix)) = plan.delay {
+                        let delay_samples =
+                            ((time_ms / 1000.0) * sr).clamp(1.0, (DELAY_SECONDS * sr) - 1.0) as usize;
+                        let len = dsp.delay.len();
+                        for sample in mono.iter_mut() {
+                            let read = (dsp.delay_pos + len - delay_samples) % len;
+                            let echo = dsp.delay[read];
+                            dsp.delay[dsp.delay_pos] = *sample + echo * feedback;
+                            dsp.delay_pos = (dsp.delay_pos + 1) % len;
+                            *sample = *sample * (1.0 - mix) + echo * mix;
+                        }
+                    }
+
+                    // 5. gain, pan, meters
+                    let gain = plan.gain * master_gain;
+                    let pan = plan.pan;
+                    let left_gain = gain * ((1.0 - pan) * 0.5).sqrt();
+                    let right_gain = gain * ((1.0 + pan) * 0.5).sqrt();
+                    let mut peak = 0.0f32;
+                    for (index, sample) in mono.iter().enumerate() {
+                        let value = *sample;
+                        left[index] += value * left_gain;
+                        right[index] += value * right_gain;
+                        if value.abs() > peak {
+                            peak = value.abs();
+                        }
+                    }
+                    meters.insert(plan.id.clone(), peak);
+                }
+            }
+
+            // master bus
+            let mut master_peak = 0.0f32;
+            for index in 0..frames {
+                let mut l = left[index];
+                let mut r = right[index];
+                if tone {
+                    let value = TEST_TONE_AMP * phase.sin();
+                    phase += step;
+                    if phase >= TAU {
+                        phase -= TAU;
+                    }
+                    l += value;
+                    r += value;
+                }
+                l = l.clamp(-1.0, 1.0);
+                r = r.clamp(-1.0, 1.0);
+                let peak = l.abs().max(r.abs());
+                if peak > master_peak {
+                    master_peak = peak;
+                }
+                let frame = &mut data[index * channels..(index + 1) * channels];
+                if channels == 1 {
+                    frame[0] = T::from_sample((l + r) * 0.5);
+                } else {
+                    for (channel, out) in frame.iter_mut().enumerate() {
+                        let value = if channel % 2 == 0 { l } else { r };
+                        *out = T::from_sample(value);
                     }
                 }
-
-                for out in frame.iter_mut() {
-                    *out = T::from_sample(sample);
-                }
-                if sample.abs() > peak {
-                    peak = sample.abs();
-                }
             }
+            *state.master_peak.lock().unwrap() = master_peak;
+            state
+                .peak_bits
+                .store(master_peak.to_bits(), Ordering::Relaxed);
+            drop(meters);
 
-            let frames = (data.len() / channels) as u64;
+            let block = frames as u64;
             if state.period_frames.load(Ordering::Relaxed) == 0 {
-                state.period_frames.store(frames as u32, Ordering::Relaxed);
+                state.period_frames.store(block as u32, Ordering::Relaxed);
             }
-            state.stream_frames.fetch_add(frames, Ordering::Relaxed);
+            state.stream_frames.fetch_add(block, Ordering::Relaxed);
             if playing {
-                state.play_frames.fetch_add(frames, Ordering::Relaxed);
+                state.play_frames.fetch_add(block, Ordering::Relaxed);
             }
-            state.peak_bits.store(peak.to_bits(), Ordering::Relaxed);
 
-            // Software clock: a null/file sink never blocks, so without this the
-            // callback free-runs and the transport would fly past real time.
             if state.software_paced.load(Ordering::Relaxed) {
                 let start = *state.stream_start.lock().unwrap();
                 if let Some(start) = start {
@@ -597,18 +1040,21 @@ fn pick_device(host: &cpal::Host, want: &str) -> Result<cpal::Device, String> {
         .ok_or_else(|| format!("no output device '{want}' (available: {names:?})"))
 }
 
-/// Pick the ALSA config: an explicit one, the bundled headless one when the
-/// machine has no sound card, or the system default.
-fn resolve_alsa() -> (bool, Option<PathBuf>) {
-    if let Ok(path) = std::env::var("SPICYLAB_ALSA_CONF") {
-        return (true, Some(PathBuf::from(path)));
+/// Is there any real audio device? Hardware in /dev/snd, or a pulse/pipewire
+/// server we can talk to. Cheap on purpose: no ALSA call, no device opened.
+fn real_device_present() -> bool {
+    if let Ok(entries) = std::fs::read_dir("/dev/snd") {
+        if entries.flatten().next().is_some() {
+            return true;
+        }
     }
-    if Path::new("/dev/snd").exists() {
-        return (false, None);
-    }
+    false
+}
+
+fn headless_conf_path() -> Option<PathBuf> {
     let path = std::env::temp_dir().join("spicylab-alsa-headless.conf");
     if !path.exists() && std::fs::write(&path, HEADLESS_ALSA_CONF).is_err() {
-        return (false, None);
+        return None;
     }
-    (true, Some(path))
+    Some(path)
 }

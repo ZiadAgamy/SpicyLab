@@ -17,7 +17,74 @@ pub struct MediaAsset {
     pub peaks: Vec<[f32; 2]>,
 }
 
+fn default_gain() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Filter {
+    pub enabled: bool,
+    pub cutoff_hz: f32,
+    pub resonance: f32,
+}
+
+impl Default for Filter {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            cutoff_hz: 12_000.0,
+            resonance: 0.7,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Delay {
+    pub enabled: bool,
+    pub time_ms: f32,
+    pub feedback: f32,
+    pub mix: f32,
+}
+
+impl Default for Delay {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            time_ms: 250.0,
+            feedback: 0.3,
+            mix: 0.25,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Synth {
+    /// "sine", "saw" or "square"
+    pub wave: String,
+    pub attack_ms: f32,
+    pub decay_ms: f32,
+    pub sustain: f32,
+    pub release_ms: f32,
+    pub gain: f32,
+    pub octave: i32,
+}
+
+impl Default for Synth {
+    fn default() -> Self {
+        Self {
+            wave: "sine".to_string(),
+            attack_ms: 8.0,
+            decay_ms: 140.0,
+            sustain: 0.65,
+            release_ms: 240.0,
+            gain: 0.7,
+            octave: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Track {
     pub id: String,
     pub name: String,
@@ -27,6 +94,31 @@ pub struct Track {
     pub muted: bool,
     pub solo: bool,
     pub height: u32,
+    #[serde(default = "default_gain")]
+    pub gain: f32,
+    pub pan: f32,
+    pub filter: Filter,
+    pub delay: Delay,
+    pub synth: Synth,
+}
+
+impl Default for Track {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: "Track".to_string(),
+            kind: "audio".to_string(),
+            color: "#ff8a3d".to_string(),
+            muted: false,
+            solo: false,
+            height: 96,
+            gain: 1.0,
+            pan: 0.0,
+            filter: Filter::default(),
+            delay: Delay::default(),
+            synth: Synth::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +143,8 @@ pub struct Project {
     pub tracks: Vec<Track>,
     pub clips: Vec<Clip>,
     pub media: Vec<MediaAsset>,
+    #[serde(default = "default_gain")]
+    pub master_gain: f32,
 }
 
 impl Default for Project {
@@ -61,6 +155,7 @@ impl Default for Project {
             tracks: Vec::new(),
             clips: Vec::new(),
             media: Vec::new(),
+            master_gain: 1.0,
         }
     }
 }

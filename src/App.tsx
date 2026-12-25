@@ -8,7 +8,7 @@ import TopBar from "./components/TopBar";
 import Transport from "./components/Transport";
 import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
-import BottomDock from "./components/BottomDock";
+import Mixer from "./components/Mixer";
 import StatusBar from "./components/StatusBar";
 
 function makeTrack(kind: TrackKind, index: number): Track {
@@ -20,6 +20,19 @@ function makeTrack(kind: TrackKind, index: number): Track {
     muted: false,
     solo: false,
     height: 96,
+    gain: 1,
+    pan: 0,
+    filter: { enabled: false, cutoff_hz: 12000, resonance: 0.7 },
+    delay: { enabled: false, time_ms: 250, feedback: 0.3, mix: 0.25 },
+    synth: {
+      wave: "sine",
+      attack_ms: 8,
+      decay_ms: 140,
+      sustain: 0.65,
+      release_ms: 240,
+      gain: 0.7,
+      octave: 0,
+    },
   };
 }
 
@@ -35,6 +48,8 @@ export default function App() {
   const [snap, setSnap] = useState<SnapMode>("bar");
   const [busy, setBusy] = useState(false);
   const [saveState, setSaveState] = useState("not saved yet");
+  const [meters, setMeters] = useState<Record<string, number>>({});
+  const [masterDb, setMasterDb] = useState(-60);
 
   const projectRef = useRef<Project | null>(null);
   const meterRef = useRef(-60);
@@ -104,6 +119,54 @@ export default function App() {
       alive = false;
       window.clearInterval(timer);
     };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const state = await api.mixerState();
+        if (!alive) return;
+        const next: Record<string, number> = {};
+        for (const track of state.tracks) next[track.id] = track.peak_db;
+        setMeters(next);
+        setMasterDb(state.master_peak_db);
+      } catch {
+        /* engine not ready yet */
+      }
+    };
+    const timer = window.setInterval(tick, 60);
+    tick();
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const updateTrack = useCallback(
+    (id: string, patch: Partial<Track>) => {
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((track) => (track.id === id ? { ...track, ...patch } : track)),
+      }));
+    },
+    [mutate]
+  );
+
+  const setMasterGain = useCallback(
+    (gain: number) => {
+      mutate((p) => ({ ...p, master_gain: gain }));
+      void api.setMasterGain(gain).catch(() => undefined);
+    },
+    [mutate]
+  );
+
+  const noteOn = useCallback((trackId: string, note: number) => {
+    void api.noteOn(trackId, note).catch(() => undefined);
+  }, []);
+
+  const noteOff = useCallback((trackId: string, note: number) => {
+    void api.noteOff(trackId, note).catch(() => undefined);
   }, []);
 
   const onPlay = useCallback(async () => {
@@ -470,7 +533,17 @@ export default function App() {
           canSplit={canSplit}
         />
       </main>
-      <BottomDock />
+      <Mixer
+        project={project}
+        selectedTrack={selectedTrack}
+        meters={meters}
+        masterDb={masterDb}
+        onSelectTrack={setSelectedTrack}
+        onUpdateTrack={updateTrack}
+        onMasterGain={setMasterGain}
+        onNoteOn={noteOn}
+        onNoteOff={noteOff}
+      />
       <StatusBar
         status={status}
         error={error}

@@ -1,5 +1,28 @@
 export type TrackKind = "audio" | "instrument";
 
+export type FilterSettings = {
+  enabled: boolean;
+  cutoff_hz: number;
+  resonance: number;
+};
+
+export type DelaySettings = {
+  enabled: boolean;
+  time_ms: number;
+  feedback: number;
+  mix: number;
+};
+
+export type SynthSettings = {
+  wave: "sine" | "saw" | "square";
+  attack_ms: number;
+  decay_ms: number;
+  sustain: number;
+  release_ms: number;
+  gain: number;
+  octave: number;
+};
+
 export type Track = {
   id: string;
   name: string;
@@ -8,6 +31,11 @@ export type Track = {
   muted: boolean;
   solo: boolean;
   height: number;
+  gain: number;
+  pan: number;
+  filter: FilterSettings;
+  delay: DelaySettings;
+  synth: SynthSettings;
 };
 
 export type Clip = {
@@ -36,6 +64,7 @@ export type Project = {
   tracks: Track[];
   clips: Clip[];
   media: MediaAsset[];
+  master_gain: number;
 };
 
 export const TRACK_COLORS = ["#ff8a3d", "#4ea1ff", "#4ade80", "#c084fc", "#f472b6", "#facc15"];
