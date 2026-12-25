@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Export,
   ArrowUUpLeft,
   ArrowUUpRight,
   DotsThree,
@@ -33,6 +34,7 @@ type Props = {
   canRedo: boolean;
   onTempo: (bpm: number) => void;
   onImport: () => void;
+  onExport: () => void;
   onSave: () => void;
   onRecord: () => void;
   recording: boolean;
@@ -77,6 +79,7 @@ export default function TopBar({
   canRedo,
   onTempo,
   onImport,
+  onExport,
   onSave,
   onRecord,
   recording,
@@ -237,6 +240,10 @@ export default function TopBar({
           <span className="lb2">PEAK</span>
           <span className="db num">{formatDb(meterDb).replace(" dB", "")}</span>
         </div>
+        <button className="abtn" onClick={onExport} disabled={busy} title="Export the mix to an audio file">
+          <Export size={12} weight="regular" />
+          <span>EXPORT</span>
+        </button>
         <button className="abtn" onClick={onImport} disabled={busy} title="Import an audio file">
           <UploadSimple size={12} weight="regular" />
           <span>IMPORT</span>

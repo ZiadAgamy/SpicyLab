@@ -149,6 +149,58 @@ fn import_audio(path: String, state: State<'_, AppState>) -> Result<MediaAsset, 
     state.engine()?.import_audio(&path)
 }
 
+/// Where to write an export, chosen with the system dialog.
+#[tauri::command]
+fn pick_export_path(format: String) -> Result<Option<String>, String> {
+    let (label, ext) = match format.as_str() {
+        "mp3" => ("MP3 audio", "mp3"),
+        "flac" => ("FLAC audio", "flac"),
+        "ogg" => ("Ogg Vorbis audio", "ogg"),
+        "opus" => ("Opus audio", "opus"),
+        "m4a" => ("M4A audio", "m4a"),
+        _ => ("WAV audio", "wav"),
+    };
+    let picked = rfd::FileDialog::new()
+        .set_title("Export mix")
+        .add_filter(label, &[ext])
+        .set_file_name(format!("SpicyLab mix.{ext}"))
+        .save_file();
+    Ok(picked.map(|path| path.display().to_string()))
+}
+
+/// Render the project offline and write it in the chosen format.
+#[tauri::command]
+fn export_audio(
+    path: String,
+    format: String,
+    bit_depth: u32,
+    bitrate_kbps: u32,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let engine = state.engine()?;
+    let project = engine.load_project()?;
+    let end = project
+        .clips
+        .iter()
+        .map(|clip| clip.start_beat + clip.duration_sec * project.tempo / 60.0)
+        .fold(0.0f64, f64::max)
+        .max(4.0);
+    let rendered = engine.render(&project, end)?;
+    let report = spicylab_engine::export::encode(
+        &rendered,
+        std::path::Path::new(&path),
+        &format,
+        bit_depth,
+        bitrate_kbps,
+    )?;
+    Ok(format!(
+        "{} · {:.1} s · {:.1} MB",
+        report.path,
+        report.seconds,
+        report.bytes as f64 / 1_048_576.0
+    ))
+}
+
 #[tauri::command]
 fn pick_audio_file() -> Result<Option<String>, String> {
     let picked = rfd::FileDialog::new()
@@ -175,6 +227,12 @@ fn launch_tab() -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
     let index = args.iter().position(|arg| arg == "--tab")?;
     args.get(index + 1).cloned()
+}
+
+/// `--export`: open the export dialog on launch, for proofs.
+#[tauri::command]
+fn launch_export() -> bool {
+    std::env::args().any(|arg| arg == "--export")
 }
 
 /// `--history-demo`: run an edit, an undo and a redo on a copy of the open
@@ -367,6 +425,8 @@ fn main() {
             project_save_as,
             import_audio,
             pick_audio_file,
+            pick_export_path,
+            export_audio,
             mixer_state,
             input_info,
             record_start,
@@ -376,7 +436,8 @@ fn main() {
             set_master_gain,
             launch_tab,
             launch_about,
-            launch_history_demo
+            launch_history_demo,
+            launch_export
         ])
         .run(tauri::generate_context!())
         .expect("error while running the SpicyLab window");

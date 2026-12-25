@@ -10,6 +10,7 @@ import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
 import Toolbar from "./components/Toolbar";
 import About from "./components/About";
+import Export from "./components/Export";
 import Mixer from "./components/Mixer";
 import Splash from "./components/Splash";
 import StatusBar from "./components/StatusBar";
@@ -46,6 +47,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
@@ -285,6 +287,25 @@ export default function App() {
   const noteOff = useCallback((trackId: string, note: number) => {
     void api.noteOff(trackId, note).catch(() => undefined);
   }, []);
+
+  const runExport = useCallback(
+    async (format: string, bitDepth: number, bitrateKbps: number) => {
+      try {
+        const path = await api.pickExportPath(format);
+        if (!path) return;
+        setBusy(true);
+        const message = await api.exportAudio(path, format, bitDepth, bitrateKbps);
+        flashNotice(`Exported ${message}`);
+        setExportOpen(false);
+        setError(null);
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [flashNotice]
+  );
 
   const undo = useCallback(() => {
     const current = projectRef.current;
@@ -737,6 +758,16 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  // --export opens the export dialog on launch, for proofs
+  useEffect(() => {
+    api
+      .launchExport()
+      .then((open) => {
+        if (open) setExportOpen(true);
+      })
+      .catch(() => undefined);
+  }, []);
+
   // --history-demo: edit, undo, redo on a copy of the open project, then put
   // the real project back. Nothing is saved; the point is to see the stack work.
   useEffect(() => {
@@ -890,6 +921,7 @@ export default function App() {
         canUndo={historyDepth.undo > 0}
         canRedo={historyDepth.redo > 0}
         onTempo={onTempo}
+        onExport={() => setExportOpen(true)}
         onImport={importClick}
         onSave={saveNow}
         onRecord={onRecord}
@@ -908,6 +940,12 @@ export default function App() {
         busy={busy}
       />
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <Export
+        open={exportOpen}
+        busy={busy}
+        onClose={() => setExportOpen(false)}
+        onExport={runExport}
+      />
       <Toolbar
         pxPerBeat={pxPerBeat}
         setPxPerBeat={setPxPerBeat}

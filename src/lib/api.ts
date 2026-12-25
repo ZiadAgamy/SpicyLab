@@ -41,6 +41,8 @@ export const setMetronome = (on: boolean) => invoke<TransportState>("set_metrono
 export const projectLoad = () => invoke<Project>("project_load");
 /** The dock tab named on the command line, for layout proofs. */
 export const launchTab = () => invoke<string | null>("launch_tab");
+/** True when the app was started with --export, for proofs. */
+export const launchExport = () => invoke<boolean>("launch_export");
 /** True when the app was started with --history-demo, for proofs. */
 export const launchHistoryDemo = () => invoke<boolean>("launch_history_demo");
 /** True when the app was started with --about, for proofs. */
@@ -49,6 +51,10 @@ export const projectOpen = (path: string) => invoke<Project>("project_open", { p
 export const projectSave = (project: Project) => invoke<Project>("project_save", { project });
 export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });
 export const pickAudioFile = () => invoke<string | null>("pick_audio_file");
+export const pickExportPath = (format: string) =>
+  invoke<string | null>("pick_export_path", { format });
+export const exportAudio = (path: string, format: string, bitDepth: number, bitrateKbps: number) =>
+  invoke<string>("export_audio", { path, format, bitDepth, bitrateKbps });
 
 export type MixerState = {
   master_peak_db: number;

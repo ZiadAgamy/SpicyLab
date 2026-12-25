@@ -104,8 +104,8 @@ input {
   flex: 0 0 96px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 14px;
+  gap: 8px;
+  padding: 0 12px;
   background: var(--panel);
   border-bottom: 2px solid var(--line);
   min-width: 0;
@@ -282,8 +282,8 @@ input {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 128px;
-  max-width: 200px;
+  min-width: 96px;
+  max-width: 180px;
   flex: 1 1 auto;
   overflow: hidden;
 }
@@ -364,15 +364,15 @@ input {
   height: 34px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
+  gap: 5px;
+  padding: 0 8px;
   border: 1px solid var(--line);
   background: transparent;
   color: var(--txt2);
   font-family: var(--cond);
   font-weight: 600;
-  font-size: 11.5px;
-  letter-spacing: 0.14em;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
   white-space: nowrap;
   transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
 }
@@ -1758,4 +1758,60 @@ input {
   color: var(--txt3);
   white-space: pre-wrap;
   user-select: text;
+}
+
+/* ---- export dialog ---- */
+.export-modal {
+  width: 520px;
+}
+.export-formats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+.export-fmt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--txt2);
+  text-align: left;
+}
+.export-fmt b {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--bone);
+}
+.export-fmt span {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--txt3);
+}
+.export-fmt.on {
+  border-color: #4a3a34;
+  background: rgba(240, 236, 229, 0.05);
+}
+.export-fmt:disabled {
+  color: #4a463f;
+  border-color: #232120;
+}
+.export-fmt:disabled b {
+  color: #4a463f;
+}
+.export-row {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+.export-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
 }
