@@ -575,6 +575,19 @@ export default function App() {
     [mutate]
   );
 
+  const reorderTracks = useCallback(
+    (from: number, to: number) => {
+      mutate((p) => {
+        if (from === to || from < 0 || from >= p.tracks.length) return p;
+        const tracks = [...p.tracks];
+        const [moved] = tracks.splice(from, 1);
+        tracks.splice(Math.max(0, Math.min(tracks.length, to)), 0, moved);
+        return { ...p, tracks };
+      });
+    },
+    [mutate]
+  );
+
   const moveClip = useCallback(
     (id: string, startBeat: number) => {
       mutate((p) => ({
@@ -1360,6 +1373,7 @@ export default function App() {
           onSolo={toggleSolo}
           onDelete={deleteTrack}
           onMove={moveTrack}
+          onReorder={reorderTracks}
           armed={armed}
           onArm={(id) => setArmed((current) => (current === id ? null : id))}
           onAdd={addTrack}

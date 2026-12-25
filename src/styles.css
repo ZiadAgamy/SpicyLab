@@ -435,6 +435,7 @@ input {
   border-bottom: 1px solid var(--line2);
 }
 .tracks-list {
+  position: relative;
   flex: 1 1 auto;
   display: grid;
   grid-auto-rows: 64px;
@@ -455,6 +456,40 @@ input {
 }
 .trow:last-child {
   border-bottom: none;
+}
+.trow {
+  cursor: grab;
+}
+.trow .tname {
+  cursor: text;
+}
+.trow.dragging {
+  opacity: 0.45;
+}
+body.track-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+.drop-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--red);
+  box-shadow: 0 0 10px rgba(217, 56, 47, 0.6);
+  pointer-events: none;
+  z-index: 6;
+}
+.drop-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -3px;
+  width: 6px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--red);
 }
 .trow:hover {
   background: #1b1a18;

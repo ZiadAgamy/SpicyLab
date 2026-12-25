@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, MusicNotes, Record, Waveform, X } from "@phosphor-icons/react";
 import type { Track, TrackKind } from "../lib/types";
 import { trackColor } from "../lib/colors";
@@ -13,6 +15,7 @@ type Props = {
   onSolo: (id: string) => void;
   onDelete: (id: string) => void;
   onMove: (id: string, direction: -1 | 1) => void;
+  onReorder: (from: number, to: number) => void;
   armed: string | null;
   onArm: (id: string) => void;
   onAdd: (kind: TrackKind) => void;
@@ -28,10 +31,80 @@ export default function TrackHeaders({
   onSolo,
   onDelete,
   onMove,
+  onReorder,
   armed,
   onArm,
   onTrackMenu,
 }: Props) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ from: number; to: number; startY: number; active: boolean } | null>(null);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragLine, setDragLine] = useState<number | null>(null);
+
+  useEffect(() => {
+    const rows = () =>
+      listRef.current
+        ? Array.from(listRef.current.querySelectorAll<HTMLElement>(".trow"))
+        : [];
+
+    const onPointerMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      if (!drag.active) {
+        if (Math.abs(event.clientY - drag.startY) < 4) return;
+        drag.active = true;
+        const focused = document.activeElement as HTMLElement | null;
+        if (focused && focused.classList.contains("tname")) focused.blur();
+        document.body.classList.add("track-dragging");
+        setDragFrom(drag.from);
+      }
+      const list = rows();
+      const host = listRef.current?.getBoundingClientRect();
+      let to = list.length;
+      let lineY = 0;
+      for (let index = 0; index < list.length; index += 1) {
+        const rect = list[index].getBoundingClientRect();
+        if (event.clientY < rect.top + rect.height / 2) {
+          to = index;
+          lineY = rect.top;
+          break;
+        }
+        lineY = rect.bottom;
+      }
+      drag.to = to;
+      const offset = host ? lineY - host.top + (listRef.current?.scrollTop ?? 0) : lineY;
+      setDragLine(Math.max(0, Math.round(offset)));
+    };
+
+    const finish = () => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      document.body.classList.remove("track-dragging");
+      setDragFrom(null);
+      setDragLine(null);
+      if (!drag || !drag.active) return;
+      let to = drag.to;
+      if (to > drag.from) to -= 1;
+      if (to !== drag.from) onReorder(drag.from, to);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+  }, [onReorder]);
+
+  const beginDrag = (event: ReactPointerEvent<HTMLDivElement>, index: number) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("button, .ms, .arm, .tools")) return;
+    dragRef.current = { from: index, to: index, startY: event.clientY, active: false };
+  };
+
   return (
     <aside className="tracks">
       <div className="thr">
@@ -39,12 +112,17 @@ export default function TrackHeaders({
         <span>{String(tracks.length).padStart(2, "0")}</span>
       </div>
 
-      <div className="tracks-list">
+      <div className="tracks-list" ref={listRef}>
         {tracks.map((track, index) => (
           <div
             key={track.id}
-            className={`trow${selectedTrack === track.id ? " sel" : ""}`}
-            onPointerDown={() => onSelect(track.id)}
+            className={`trow${selectedTrack === track.id ? " sel" : ""}${
+              dragFrom === index ? " dragging" : ""
+            }`}
+            onPointerDown={(event) => {
+              onSelect(track.id);
+              beginDrag(event, index);
+            }}
             onContextMenu={(event) => {
               event.preventDefault();
               onSelect(track.id);
@@ -61,7 +139,7 @@ export default function TrackHeaders({
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.currentTarget.blur();
               }}
-              title="Rename track"
+              title="Rename track - drag the row to reorder"
             />
             <span
               className="tic"
@@ -149,6 +227,7 @@ export default function TrackHeaders({
             </span>
           </div>
         ))}
+        {dragLine !== null && <div className="drop-line" style={{ top: dragLine }} />}
       </div>
     </aside>
   );
