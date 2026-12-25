@@ -5,6 +5,8 @@ edition = "2021"
 description = "SpicyLab audio engine: CPAL device, transport clock, clip playback, real audio callback"
 
 [dependencies]
+mp3lame-encoder = "0.3"
+fdk-aac = "0.8"
 cpal = "0.15"
 alsa = "0.9"
 serde = { version = "1", features = ["derive"] }
