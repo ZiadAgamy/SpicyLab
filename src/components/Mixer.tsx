@@ -61,6 +61,13 @@ function Meter({ db, width = 10 }: { db: number; width?: number }) {
   );
 }
 
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/** MIDI note number to the name it is played as (60 is C4). */
+export function noteName(note: number): string {
+  return `${NAMES[note % 12]}${Math.floor(note / 12) - 1}`;
+}
+
 export default function Mixer({
   project,
   selectedTrack,
@@ -133,9 +140,9 @@ export default function Mixer({
             />
           <div className="keyboard">
             {(() => {
-              const notes = Array.from(
-                { length: KEYS },
-                (_, index) => 48 + index + instrument.synth.octave * 12
+              const octave = instrument.synth.octave;
+              const notes = Array.from({ length: KEYS }, (_, index) =>
+                Math.min(127, Math.max(0, 48 + index + octave * 12))
               );
               const whiteCount = notes.filter((_, index) => !BLACK.includes(index % 12)).length;
               const whiteWidth = 100 / whiteCount;
@@ -160,9 +167,9 @@ export default function Mixer({
                     }}
                     onPointerUp={() => onNoteOff(instrument.id, note)}
                     onPointerLeave={() => onNoteOff(instrument.id, note)}
-                    title={`MIDI note ${note}`}
+                    title={`MIDI note ${note} · ${noteName(note)}`}
                   >
-                    {!black && index % 12 === 0 ? `C${Math.floor(index / 12) + 3}` : ""}
+                    {!black && note % 12 === 0 ? noteName(note) : ""}
                   </button>
                 );
               });
