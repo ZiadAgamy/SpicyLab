@@ -47,6 +47,9 @@ export const launchExport = () => invoke<boolean>("launch_export");
 export const launchHistoryDemo = () => invoke<boolean>("launch_history_demo");
 /** True when the app was started with --about, for proofs. */
 export const launchAbout = () => invoke<boolean>("launch_about");
+
+// --zoom-demo: wheel over the arrangement on launch, for proofs
+export const launchZoomDemo = () => invoke<boolean>("launch_zoom_demo");
 export const projectOpen = (path: string) => invoke<Project>("project_open", { path });
 export const projectSave = (project: Project) => invoke<Project>("project_save", { project });
 export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });

@@ -45,6 +45,14 @@
   --disabled: #4a463f;
   --focus: #e8e1d4;
 
+  /* option/button state set: one rule for every dialog control */
+  --st-line: #3a3733;
+  --st-line-hover: #4a4741;
+  --st-line-off: #232120;
+  --st-sel-line: #d9382f;
+  --st-sel-fill: rgba(217, 56, 47, 0.1);
+  --st-sel-fill-hover: rgba(217, 56, 47, 0.16);
+
   --ui: "Barlow", system-ui, sans-serif;
   --cond: "Barlow Condensed", "Barlow", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
@@ -1814,4 +1822,77 @@ input {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+/* ---- option + button state set -----------------------------------------
+   One rule for every option card and button in a dialog:
+     idle    1px dim border, no fill
+     hover   the border lightens one step
+     selected red 1px border, faint red wash, label at full contrast
+     disabled dim, and it never keeps the selected look
+     focus   a bone ring, drawn outside, so it cannot be read as selected
+   Red means "this is the one you picked" and nothing else. */
+.abtn,
+.export-fmt {
+  border: 1px solid var(--st-line);
+  background: transparent;
+  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
+}
+
+.abtn:hover:not(:disabled),
+.export-fmt:hover:not(:disabled) {
+  border-color: var(--st-line-hover);
+}
+
+.abtn.on,
+.export-fmt.on {
+  border-color: var(--st-sel-line);
+  background: var(--st-sel-fill);
+  color: var(--txt);
+}
+
+.abtn.on:hover:not(:disabled),
+.export-fmt.on:hover:not(:disabled) {
+  border-color: var(--st-sel-line);
+  background: var(--st-sel-fill-hover);
+}
+
+.export-fmt.on b {
+  color: var(--bone);
+}
+
+.export-fmt.on span {
+  color: var(--txt2);
+}
+
+.abtn:disabled,
+.abtn.on:disabled,
+.export-fmt:disabled,
+.export-fmt.on:disabled {
+  border-color: var(--st-line-off);
+  background: transparent;
+  color: var(--disabled);
+}
+
+.export-fmt:disabled b,
+.export-fmt:disabled span,
+.export-fmt.on:disabled b,
+.export-fmt.on:disabled span {
+  color: var(--disabled);
+}
+
+.abtn:focus-visible,
+.export-fmt:focus-visible,
+.modal .tiny:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.modal .tiny {
+  border: 1px solid transparent;
+}
+
+.modal .tiny:hover:not(:disabled) {
+  border-color: var(--st-line-hover);
+  color: var(--txt);
 }

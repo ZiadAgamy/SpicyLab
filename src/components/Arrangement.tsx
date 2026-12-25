@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { TransportState } from "../lib/api";
 import type { Clip, Project, SnapMode, Track } from "../lib/types";
 import { BEATS_PER_BAR, projectEndBeat, snapBeat } from "../lib/types";
+import { anchorScrollLeft, beatUnderPointer, zoomFromWheel } from "../lib/zoom";
 import Waveform from "./Waveform";
 
 type Drag = {
@@ -30,6 +31,7 @@ type Props = {
     trim: { startBeat: number; offsetSec: number; durationSec: number }
   ) => void;
   onDropFiles: (paths: string[], trackId: string | null, beat: number) => void;
+  onZoom: (pxPerBeat: number) => void;
 };
 
 function positionLabel(startBeat: number): string {
@@ -51,6 +53,7 @@ export default function Arrangement({
   onMoveClip,
   onTrimClip,
   onDropFiles,
+  onZoom,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const lanesRef = useRef<HTMLDivElement | null>(null);
@@ -63,6 +66,9 @@ export default function Arrangement({
   } | null>(null);
   const [laneHeight, setLaneHeight] = useState(67);
   const [viewWidth, setViewWidth] = useState(0);
+  // where the pointer was, in beats, when the wheel zoomed: the bar under the
+  // cursor has to stay under it as the scale changes
+  const zoomAnchor = useRef<{ beat: number; offset: number } | null>(null);
 
   const tempo = project.tempo;
   const secPerBeat = 60 / tempo;
@@ -82,6 +88,41 @@ export default function Arrangement({
   const bars = Math.ceil(endBeat / BEATS_PER_BAR);
   const contentWidth = endBeat * pxPerBeat;
   const playheadX = playheadBeat * pxPerBeat;
+
+  // Wheel over the arrangement zooms, anchored at the pointer; shift+wheel
+  // scrolls sideways. Native listener so preventDefault actually works.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.shiftKey) {
+        el.scrollLeft += event.deltaY || event.deltaX;
+        event.preventDefault();
+        return;
+      }
+      const delta = event.deltaY || event.deltaX;
+      if (Math.abs(delta) < 0.5) return;
+      const rect = el.getBoundingClientRect();
+      const offset = event.clientX - rect.left;
+      const beat = beatUnderPointer(el.scrollLeft, offset, pxPerBeat);
+      const next = zoomFromWheel(pxPerBeat, delta);
+      if (Math.abs(next - pxPerBeat) < 0.01) return;
+      zoomAnchor.current = { beat, offset };
+      onZoom(next);
+      event.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [pxPerBeat, onZoom]);
+
+  // keep the anchored bar under the pointer once the new scale is rendered
+  useEffect(() => {
+    const el = scroller.current;
+    const anchor = zoomAnchor.current;
+    if (!el || !anchor) return;
+    zoomAnchor.current = null;
+    el.scrollLeft = anchorScrollLeft(anchor.beat, anchor.offset, pxPerBeat);
+  }, [pxPerBeat]);
 
   // the arrangement's own width, so the grid can always fill it
   useEffect(() => {
@@ -247,7 +288,12 @@ export default function Arrangement({
 
   return (
     <section className="arrangement">
-      <div className="arr-scroll" ref={scroller}>
+      <div
+        className="arr-scroll"
+        ref={scroller}
+        data-arrangement-scroll=""
+        data-px-per-beat={pxPerBeat}
+      >
         <div className="arr-content" style={{ width: contentWidth }}>
           <div
             className="ruler"

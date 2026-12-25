@@ -827,6 +827,72 @@ export default function App() {
     };
   }, [applyProject, flashNotice, syncHistory]);
 
+  // --zoom-demo: wheel over the arrangement at a fixed pointer and report the
+  // beat that sat under the pointer before and after, so the anchoring can be
+  // seen. Proof path; the real wheel is wired in Arrangement.
+  useEffect(() => {
+    let cancelled = false;
+    const timers: number[] = [];
+    api
+      .launchZoomDemo()
+      .then((enabled) => {
+        if (!enabled || cancelled) return;
+        const start = (el: HTMLElement) => {
+        const pointerX = el.getBoundingClientRect().left + 420;
+        const read = () => {
+          const px = Number(el.dataset.pxPerBeat || "16");
+          const offset = pointerX - el.getBoundingClientRect().left;
+          return { px, beat: (el.scrollLeft + offset) / px };
+        };
+        const before = read();
+        flashNotice(
+          `zoom check 1/2: ${before.px.toFixed(1)} px/beat, beat ${before.beat.toFixed(2)} under the pointer`
+        );
+        for (let i = 1; i <= 3; i += 1) {
+          timers.push(
+            window.setTimeout(() => {
+              el.dispatchEvent(
+                new WheelEvent("wheel", {
+                  deltaY: -120,
+                  clientX: pointerX,
+                  bubbles: true,
+                  cancelable: true,
+                })
+              );
+            }, 3000 + i * 220)
+          );
+        }
+        timers.push(
+          window.setTimeout(() => {
+            const after = read();
+            flashNotice(
+              `zoom check 2/2: ${after.px.toFixed(1)} px/beat, beat ${after.beat.toFixed(2)} under the pointer (was ${before.beat.toFixed(2)})`
+            );
+          }, 3000 + 4 * 220)
+        );
+        };
+        // the splash covers the app for the first moment; wait for the
+        // arrangement to be in the DOM before wheeling over it
+        const waitForScroller = (tries: number) => {
+          const found = document.querySelector<HTMLElement>(
+            "[data-arrangement-scroll]"
+          );
+          if (found) {
+            start(found);
+            return;
+          }
+          if (cancelled || tries > 60) return;
+          timers.push(window.setTimeout(() => waitForScroller(tries + 1), 200));
+        };
+        waitForScroller(0);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [flashNotice]);
+
   // --tab instrument: select an instrument track so the dock can open on it
   useEffect(() => {
     api
@@ -977,6 +1043,7 @@ export default function App() {
           project={project}
           transport={transport}
           pxPerBeat={pxPerBeat}
+          onZoom={setPxPerBeat}
           snap={snap}
           selectedClip={selectedClip}
           selectedTrack={selectedTrack}

@@ -242,6 +242,12 @@ fn launch_history_demo() -> bool {
     std::env::args().any(|arg| arg == "--history-demo")
 }
 
+/// `--zoom-demo`: wheel over the arrangement on launch, for proofs.
+#[tauri::command]
+fn launch_zoom_demo() -> bool {
+    std::env::args().any(|arg| arg == "--zoom-demo")
+}
+
 /// `--about`: open the About panel on launch, for proofs.
 #[tauri::command]
 fn launch_about() -> bool {
@@ -435,6 +441,7 @@ fn main() {
             note_off,
             set_master_gain,
             launch_tab,
+            launch_zoom_demo,
             launch_about,
             launch_history_demo,
             launch_export
