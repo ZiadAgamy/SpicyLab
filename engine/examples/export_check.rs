@@ -28,6 +28,7 @@ fn main() {
     for (format, depth, kbps, name) in [
         ("wav", 24u32, 0u32, "spicylab-export.wav"),
         ("mp3", 0, 320, "spicylab-export.mp3"),
+        ("flac", 24, 0, "spicylab-export.flac"),
     ] {
         let path = dir.join(name);
         match spicylab_engine::export::encode(&rendered, &path, format, depth, kbps) {

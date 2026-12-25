@@ -22,6 +22,7 @@ pub fn encode(
     match format {
         "wav" => write_wav(rendered, path, bit_depth)?,
         "mp3" => write_mp3(rendered, path, bitrate_kbps)?,
+        "flac" => write_flac(rendered, path, bit_depth)?,
         other => return Err(format!("{other} export is not wired up yet")),
     }
     let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -129,5 +130,39 @@ fn write_mp3(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), 
         std::slice::from_raw_parts(tail.as_ptr() as *const u8, flushed)
     });
     std::fs::write(path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(())
+}
+
+/// FLAC through `flacenc`: lossless, 16 or 24 bit.
+fn write_flac(rendered: &Rendered, path: &Path, bit_depth: u32) -> Result<(), String> {
+    use flacenc::component::BitRepr;
+    use flacenc::error::Verify;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let bits = if bit_depth == 16 { 16 } else { 24 };
+    let scale = if bits == 16 { 32_767.0f32 } else { 8_388_607.0f32 };
+    let interleaved: Vec<i32> = rendered
+        .samples
+        .iter()
+        .map(|s| (s.clamp(-1.0, 1.0) * scale) as i32)
+        .collect();
+    let config = flacenc::config::Encoder::default()
+        .into_verified()
+        .map_err(|e| format!("flac config: {e:?}"))?;
+    let source = flacenc::source::MemSource::from_samples(
+        &interleaved,
+        2,
+        bits as usize,
+        rendered.sample_rate as usize,
+    );
+    let stream = flacenc::encode_with_fixed_block_size(&config, source, 4096)
+        .map_err(|e| format!("flac encode: {e:?}"))?;
+    let mut sink = flacenc::bitsink::ByteSink::new();
+    stream
+        .write(&mut sink)
+        .map_err(|e| format!("flac write: {e:?}"))?;
+    std::fs::write(path, sink.as_slice()).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(())
 }
