@@ -1674,7 +1674,10 @@ input {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* Every popup sits above the whole studio: the track list and its
+     scrollbar, the mixer, the transport row. One layer, used by all of them,
+     so a new dialog cannot end up behind the arrangement by accident. */
+  z-index: 2000;
   display: grid;
   place-items: center;
   background: rgba(8, 8, 7, 0.72);

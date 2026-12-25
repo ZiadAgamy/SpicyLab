@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
 import { ACTION_WEIGHT } from "../lib/icons";
 
@@ -32,7 +33,7 @@ export default function Export({ open, busy, onClose, onExport }: Props) {
   const [bitrate, setBitrate] = useState(320);
 
   if (!open) return null;
-  return (
+  return createPortal(
     <div className="modal-backdrop" onPointerDown={onClose}>
       <div className="modal export-modal" onPointerDown={(event) => event.stopPropagation()}>
         <div className="modal-head">
@@ -112,6 +113,7 @@ export default function Export({ open, busy, onClose, onExport }: Props) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

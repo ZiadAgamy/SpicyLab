@@ -88,6 +88,8 @@ pub struct RecordedTake {
     pub start_beat: f64,
     pub duration_sec: f64,
     pub sample_rate: u32,
+    /// Highest absolute sample in the take. 0 means the device sent silence.
+    pub peak: f32,
 }
 
 /// A finished offline render: interleaved stereo at the engine rate.
@@ -762,6 +764,7 @@ impl EngineHandle {
             start_beat,
             duration_sec: samples.len() as f64 / rate as f64,
             sample_rate: rate,
+            peak: samples.iter().fold(0.0f32, |acc, s| acc.max(s.abs())),
         })
     }
 

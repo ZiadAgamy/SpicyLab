@@ -48,6 +48,9 @@ export const launchHistoryDemo = () => invoke<boolean>("launch_history_demo");
 /** True when the app was started with --about, for proofs. */
 export const launchAbout = () => invoke<boolean>("launch_about");
 
+// --record-demo: arm, record and stop on launch, for proofs
+export const launchRecordDemo = () => invoke<boolean>("launch_record_demo");
+
 // --octave-demo: set the first instrument to +1 octave on launch, for proofs
 export const launchOctaveDemo = () => invoke<boolean>("launch_octave_demo");
 
@@ -77,6 +80,7 @@ export type RecordedTake = {
   start_beat: number;
   duration_sec: number;
   sample_rate: number;
+  peak: number;
 };
 
 /** The capture device, or null when the machine has none. */

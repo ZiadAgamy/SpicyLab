@@ -50,6 +50,7 @@ export default function App() {
   const updateTrackRef = useRef<
     ((id: string, patch: Partial<Track>) => void) | null
   >(null);
+  const onRecordRef = useRef<(() => void) | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
@@ -258,7 +259,11 @@ export default function App() {
           clips: [...prev.clips, clip],
         };
       });
-      setNotice(`Recorded ${asset.duration_sec.toFixed(1)} s of audio`);
+      setNotice(
+        take.peak < 1e-5
+          ? `Recorded ${asset.duration_sec.toFixed(1)} s, but the take is silent: the capture device sent no audio. Check the microphone the session is using.`
+          : `Recorded ${asset.duration_sec.toFixed(1)} s of audio`
+      );
       setError(null);
     } catch (e) {
       setError(String(e));
@@ -423,6 +428,7 @@ export default function App() {
   }, [persist, syncHistory]);
 
   updateTrackRef.current = updateTrack;
+  onRecordRef.current = onRecord;
 
   const onTapTempo = useCallback(() => {
     const now = performance.now();
@@ -888,6 +894,49 @@ export default function App() {
       timers.forEach((id) => window.clearTimeout(id));
     };
   }, [applyProject, flashNotice, syncHistory]);
+
+  // --record-demo: arm the first audio track, record for a couple of seconds,
+  // then stop. Runs the same handlers the buttons run, so whatever breaks for
+  // him breaks here and lands in the status bar.
+  useEffect(() => {
+    let cancelled = false;
+    const timers: number[] = [];
+    api
+      .launchRecordDemo()
+      .then((enabled) => {
+        if (!enabled || cancelled) return;
+        timers.push(
+          window.setTimeout(() => {
+            const project = projectRef.current;
+            if (!project) return;
+            const track = project.tracks.find((item) => item.kind === "audio");
+            if (!track) {
+              flashNotice("record check: no audio track to arm");
+              return;
+            }
+            setSelectedTrack(track.id);
+            setArmed(track.id);
+            flashNotice(`record check 1/3: armed ${track.name}, starting`);
+            timers.push(
+              window.setTimeout(() => {
+                void onRecordRef.current?.();
+                flashNotice("record check 2/3: recording 2 s");
+                timers.push(
+                  window.setTimeout(() => {
+                    void onRecordRef.current?.();
+                  }, 2200)
+                );
+              }, 400)
+            );
+          }, 2500)
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [flashNotice]);
 
   // --octave-demo: put the first instrument track at +1 octave and select it,
   // so the keyboard's own labels can be checked against the setting.

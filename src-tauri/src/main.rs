@@ -248,6 +248,13 @@ fn launch_zoom_demo() -> bool {
     std::env::args().any(|arg| arg == "--zoom-demo")
 }
 
+/// `--record-demo`: arm the first audio track, record a couple of seconds and
+/// stop, so the capture path can be checked without touching the mouse.
+#[tauri::command]
+fn launch_record_demo() -> bool {
+    std::env::args().any(|arg| arg == "--record-demo")
+}
+
 /// `--octave-demo`: select the first instrument track and set its octave to
 /// +1 on launch, so the keyboard labels can be seen following it.
 #[tauri::command]
@@ -450,6 +457,7 @@ fn main() {
             launch_tab,
             launch_zoom_demo,
             launch_octave_demo,
+            launch_record_demo,
             launch_about,
             launch_history_demo,
             launch_export
