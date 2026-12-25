@@ -1498,7 +1498,16 @@ input {
     display: none;
   }
   .ctl .v {
-    display: none;
+    display: block;
+    width: 34px;
+    flex-basis: 34px;
+    font-size: 8.5px;
+  }
+  .ctl .k {
+    width: 22px;
+    flex-basis: 22px;
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
   }
   .top .counter .vv {
     font-size: 24px;

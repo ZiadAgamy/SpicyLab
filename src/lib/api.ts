@@ -25,6 +25,7 @@ export type TransportState = {
   peak_db: number;
   tempo: number;
   test_tone: boolean;
+  metronome: boolean;
 };
 
 export const engineStatus = () => invoke<EngineStatus>("engine_status");
@@ -35,6 +36,7 @@ export const stop = () => invoke<TransportState>("transport_stop");
 export const seek = (beats: number) => invoke<TransportState>("seek", { beats });
 export const setTempo = (bpm: number) => invoke<TransportState>("set_tempo", { bpm });
 export const setTestTone = (on: boolean) => invoke<TransportState>("set_test_tone", { on });
+export const setMetronome = (on: boolean) => invoke<TransportState>("set_metronome", { on });
 
 export const projectLoad = () => invoke<Project>("project_load");
 /** The dock tab named on the command line, for layout proofs. */

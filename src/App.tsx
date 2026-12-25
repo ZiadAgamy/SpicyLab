@@ -55,10 +55,12 @@ export default function App() {
   const [saveState, setSaveState] = useState("not saved yet");
   const [meters, setMeters] = useState<Record<string, number>>({});
   const [masterDb, setMasterDb] = useState(-60);
+  const [metronome, setMetronome] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [input, setInput] = useState<api.InputInfo | null>(null);
   const history = useRef(new History<Project>());
+  const clipboard = useRef<Clip | null>(null);
   const [historyDepth, setHistoryDepth] = useState({ undo: 0, redo: 0 });
 
   const noticeTimer = useRef<number | null>(null);
@@ -304,24 +306,6 @@ export default function App() {
     syncHistory();
   }, [applyProject, persist, syncHistory]);
 
-  // Ctrl+Z / Ctrl+Shift+Z (and Ctrl+Y) run the same history as the buttons.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === "z") {
-        event.preventDefault();
-        if (event.shiftKey) redo();
-        else undo();
-      } else if (key === "y") {
-        event.preventDefault();
-        redo();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo]);
-
   const onPlay = useCallback(async () => {
     try {
       setTransport(transport?.playing ? await api.pause() : await api.play());
@@ -330,6 +314,16 @@ export default function App() {
       setError(String(e));
     }
   }, [transport?.playing]);
+
+  const toggleMetronome = useCallback(async () => {
+    const next = !metronome;
+    try {
+      setTransport(await api.setMetronome(next));
+      setMetronome(next);
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [metronome]);
 
   const onPrev = useCallback(async () => {
     try {
@@ -520,6 +514,83 @@ export default function App() {
     mutate((prev) => ({ ...prev, clips: [...prev.clips, copy] }));
     setSelectedClip(copy.id);
   }, [mutate, selectedClip]);
+
+  const copyClip = useCallback(() => {
+    const p = projectRef.current;
+    if (!p || !selectedClip) return;
+    const clip = p.clips.find((c) => c.id === selectedClip);
+    if (!clip) return;
+    clipboard.current = clip;
+    flashNotice("Clip copied");
+  }, [selectedClip, flashNotice]);
+
+  const pasteClip = useCallback(() => {
+    const p = projectRef.current;
+    const clip = clipboard.current;
+    if (!p || !clip) return;
+    const copy: Clip = {
+      ...clip,
+      id: newId("clip"),
+      start_beat: snapBeat(transport?.beats ?? 0, snap),
+    };
+    mutate((prev) => ({ ...prev, clips: [...prev.clips, copy] }));
+    setSelectedClip(copy.id);
+  }, [mutate, snap, transport?.beats]);
+
+  // Keyboard: space plays and stops, delete removes the selected clip,
+  // Ctrl+C / Ctrl+V copy and paste it, Ctrl+Z / Ctrl+Shift+Z walk the history.
+  useEffect(() => {
+    const typing = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (typing(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey || event.metaKey) {
+        if (event.altKey) return;
+        if (key === "z") {
+          event.preventDefault();
+          if (event.shiftKey) redo();
+          else undo();
+        } else if (key === "y") {
+          event.preventDefault();
+          redo();
+        } else if (key === "c") {
+          event.preventDefault();
+          copyClip();
+        } else if (key === "v") {
+          event.preventDefault();
+          pasteClip();
+        }
+        return;
+      }
+      if (key === " " || event.code === "Space") {
+        event.preventDefault();
+        if (recording) void finishRecording();
+        else if (transport?.playing) void onStop();
+        else void onPlay();
+      } else if (key === "delete" || key === "backspace") {
+        if (!selectedClip) return;
+        event.preventDefault();
+        deleteClip();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    undo,
+    redo,
+    copyClip,
+    pasteClip,
+    deleteClip,
+    onPlay,
+    onStop,
+    recording,
+    finishRecording,
+    selectedClip,
+    transport?.playing,
+  ]);
 
   const splitAtPlayhead = useCallback(() => {
     const p = projectRef.current;
@@ -891,6 +962,8 @@ export default function App() {
         onNoteOff={noteOff}
       />
       <StatusBar
+        metronome={metronome}
+        onToggleMetronome={toggleMetronome}
         status={status}
         error={error}
         notice={notice}

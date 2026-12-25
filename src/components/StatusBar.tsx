@@ -7,9 +7,19 @@ type Props = {
   notice: string | null;
   testTone: boolean;
   onToggleTestTone: () => void;
+  metronome: boolean;
+  onToggleMetronome: () => void;
 };
 
-export default function StatusBar({ status, error, notice, testTone, onToggleTestTone }: Props) {
+export default function StatusBar({
+  status,
+  error,
+  notice,
+  testTone,
+  onToggleTestTone,
+  metronome,
+  onToggleMetronome,
+}: Props) {
   const device = status
     ? status.error
       ? "no device"
@@ -38,6 +48,13 @@ export default function StatusBar({ status, error, notice, testTone, onToggleTes
       <span className="spacer" />
 
       <div className="right">
+        <button
+          className={`abtn${metronome ? " on" : ""}`}
+          onClick={onToggleMetronome}
+          title="Metronome: a click on every beat, accented on the downbeat"
+        >
+          METRONOME
+        </button>
         <button
           className={`abtn${testTone ? " on" : ""}`}
           onClick={onToggleTestTone}

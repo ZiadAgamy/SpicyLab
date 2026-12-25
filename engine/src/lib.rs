@@ -61,6 +61,7 @@ pub struct TransportState {
     pub peak_db: f32,
     pub tempo: f64,
     pub test_tone: bool,
+    pub metronome: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -296,6 +297,7 @@ struct Shared {
     master_peak: Mutex<f32>,
     notes: Mutex<Vec<NoteEvent>>,
     project_path: Mutex<PathBuf>,
+    metronome: AtomicBool,
     recording: AtomicBool,
     rec_frames: AtomicU64,
     rec: Mutex<Vec<f32>>,
@@ -331,6 +333,7 @@ impl Shared {
             master_peak: Mutex::new(0.0),
             notes: Mutex::new(Vec::new()),
             project_path: Mutex::new(default_project_path()),
+            metronome: AtomicBool::new(false),
             recording: AtomicBool::new(false),
             rec_frames: AtomicU64::new(0),
             rec: Mutex::new(Vec::new()),
@@ -462,6 +465,7 @@ impl Engine {
             master_peak: Mutex::new(0.0),
             notes: Mutex::new(Vec::new()),
             project_path: Mutex::new(default_project_path()),
+            metronome: AtomicBool::new(false),
             recording: AtomicBool::new(false),
             rec_frames: AtomicU64::new(0),
             rec: Mutex::new(Vec::new()),
@@ -649,6 +653,11 @@ impl EngineHandle {
         bpm
     }
 
+    /// The click track: a short tone on every beat, accented on the downbeat.
+    pub fn set_metronome(&self, on: bool) {
+        self.shared.metronome.store(on, Ordering::Relaxed);
+    }
+
     pub fn set_test_tone(&self, on: bool) {
         self.shared.test_tone.store(on, Ordering::Relaxed);
     }
@@ -785,6 +794,7 @@ impl EngineHandle {
             peak_db: 20.0 * peak.max(1e-9).log10(),
             tempo: bpm,
             test_tone: self.shared.test_tone.load(Ordering::Relaxed),
+            metronome: self.shared.metronome.load(Ordering::Relaxed),
         }
     }
 
@@ -1238,6 +1248,12 @@ where
     let step = TAU * TEST_TONE_HZ / sr;
     let state = shared.clone();
     let mut phase: f32 = 0.0;
+    // metronome click state, carried across callbacks
+    let mut click_left: usize = 0;
+    let mut click_phase: f32 = 0.0;
+    let mut click_step: f32 = 0.0;
+    let mut click_amp: f32 = 0.0;
+    let mut last_beat: i64 = i64::MIN;
 
     // scratch buffers, reused every callback
     let mut mono: Vec<f32> = Vec::with_capacity(8192);
@@ -1435,10 +1451,33 @@ where
             }
 
             // master bus
+            let click_on = playing && state.metronome.load(Ordering::Relaxed);
             let mut master_peak = 0.0f32;
             for index in 0..frames {
                 let mut l = left[index];
                 let mut r = right[index];
+                if click_on {
+                    let beat_pos =
+                        anchor_beats + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
+                    let beat = beat_pos.floor() as i64;
+                    if beat != last_beat {
+                        last_beat = beat;
+                        let downbeat = beat.rem_euclid(4) == 0;
+                        click_step =
+                            TAU * (if downbeat { 1760.0 } else { 1100.0 }) / sr;
+                        click_phase = 0.0;
+                        click_amp = if downbeat { 0.3 } else { 0.18 };
+                        click_left = (sr * 0.045) as usize;
+                    }
+                    if click_left > 0 {
+                        let env = click_left as f32 / (sr * 0.045).max(1.0);
+                        let click = click_phase.sin() * click_amp * env * env;
+                        click_phase += click_step;
+                        click_left -= 1;
+                        l += click;
+                        r += click;
+                    }
+                }
                 if tone {
                     let value = TEST_TONE_AMP * phase.sin();
                     phase += step;

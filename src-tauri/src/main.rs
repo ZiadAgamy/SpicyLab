@@ -68,6 +68,13 @@ fn set_tempo(bpm: f64, state: State<'_, AppState>) -> Result<TransportState, Str
 }
 
 #[tauri::command]
+fn set_metronome(on: bool, state: State<'_, AppState>) -> Result<TransportState, String> {
+    let engine = state.engine()?;
+    engine.set_metronome(on);
+    Ok(engine.state())
+}
+
+#[tauri::command]
 fn set_test_tone(on: bool, state: State<'_, AppState>) -> Result<TransportState, String> {
     let engine = state.engine()?;
     engine.set_test_tone(on);
@@ -351,6 +358,7 @@ fn main() {
             transport_stop,
             seek,
             set_tempo,
+            set_metronome,
             set_test_tone,
             project_load,
             project_save,
