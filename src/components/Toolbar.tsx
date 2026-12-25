@@ -6,6 +6,7 @@ type Props = {
   pxPerBeat: number;
   setPxPerBeat: (n: number) => void;
   snap: SnapMode;
+  grid: SnapMode;
   onToggleSnap: () => void;
   onCycleSnap: () => void;
   selectedClip: string | null;
@@ -25,6 +26,7 @@ export default function Toolbar({
   pxPerBeat,
   setPxPerBeat,
   snap,
+  grid,
   onToggleSnap,
   onCycleSnap,
   selectedClip,
@@ -86,12 +88,11 @@ export default function Toolbar({
         <Magnet size={12} weight={stateWeight(snap !== "off")} />
       </button>
       <button
-        className={`abtn${snap !== "off" ? " on" : ""}`}
+        className={`abtn snapunit${snap === "off" ? " dim" : ""}`}
         onClick={onCycleSnap}
-        title="Snap grid: click to cycle bar / beat / half"
+        title={`Snap grid: ${grid} - click to cycle bar / beat / half`}
       >
-        <span>SNAP</span>
-        <span className="mono">{snap}</span>
+        <span className="mono">{grid}</span>
       </button>
       <button
         className="abtn"

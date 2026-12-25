@@ -23,7 +23,9 @@ type Props = {
   playheadBeat: number;
   pxPerBeat: number;
   snap: SnapMode;
+  grid: SnapMode;
   onToggleSnap: () => void;
+  onCycleSnap: () => void;
   onNotes: (clipId: string, notes: Note[]) => void;
   onSelectTrack: (id: string) => void;
   onUpdateTrack: (id: string, patch: Partial<Track>) => void;
@@ -93,7 +95,9 @@ export default function Mixer({
   playheadBeat,
   pxPerBeat,
   snap,
+  grid,
   onToggleSnap,
+  onCycleSnap,
   onNotes,
   onSelectTrack,
   onUpdateTrack,
@@ -217,7 +221,9 @@ export default function Mixer({
             tempo={project.tempo}
             pxPerBeat={pxPerBeat}
             snap={snap}
+            grid={grid}
             onToggleSnap={onToggleSnap}
+            onCycleSnap={onCycleSnap}
             playheadBeat={playheadBeat}
             onNotes={(notes) => onNotes(pianoClip.id, notes)}
           />

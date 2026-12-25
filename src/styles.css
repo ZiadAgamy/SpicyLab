@@ -2309,3 +2309,33 @@ body.track-dragging {
   background: rgba(217, 56, 47, 0.14);
   color: #ff8a80;
 }
+
+/* ---- selection ---- */
+/* the app chrome never takes a text selection: dragging a clip, a note, a
+   track row or a fader must move the thing, not paint the window blue.
+   Fields you type in keep the normal behaviour. */
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input,
+textarea,
+select,
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.abtn.snapunit {
+  padding: 0 7px;
+}
+.abtn.snapunit .mono {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.abtn.snapunit.dim {
+  opacity: 0.5;
+}

@@ -10,7 +10,9 @@ type Props = {
   tempo: number;
   pxPerBeat: number;
   snap: SnapMode;
+  grid: SnapMode;
   onToggleSnap: () => void;
+  onCycleSnap: () => void;
   /** Absolute playhead position, in project beats. */
   playheadBeat: number;
   onNotes: (notes: Note[]) => void;
@@ -42,7 +44,9 @@ export default function PianoRoll({
   track,
   tempo,
   snap,
+  grid,
   onToggleSnap,
+  onCycleSnap,
   playheadBeat,
   onNotes,
 }: Props) {
@@ -260,6 +264,13 @@ export default function PianoRoll({
           }
         >
           <Magnet size={11} weight={stateWeight(snap !== "off")} />
+        </button>
+        <button
+          className={`abtn snapunit${snap === "off" ? " dim" : ""}`}
+          onClick={onCycleSnap}
+          title={`Snap grid: ${grid} - click to cycle bar / beat / half`}
+        >
+          <span className="mono">{grid}</span>
         </button>
         <span className="proll-zoom">
           <button

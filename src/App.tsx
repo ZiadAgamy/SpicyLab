@@ -1353,6 +1353,7 @@ export default function App() {
         pxPerBeat={pxPerBeat}
         setPxPerBeat={setPxPerBeat}
         snap={snap}
+        grid={grid}
         onToggleSnap={toggleSnap}
         onCycleSnap={cycleSnap}
         selectedClip={selectedClip}
@@ -1409,7 +1410,9 @@ export default function App() {
         playheadBeat={transport?.beats ?? 0}
         pxPerBeat={pxPerBeat}
         snap={snap}
+        grid={grid}
         onToggleSnap={toggleSnap}
+        onCycleSnap={cycleSnap}
         onNotes={updateNotes}
         onSelectTrack={setSelectedTrack}
         onUpdateTrack={updateTrack}
