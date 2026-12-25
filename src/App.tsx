@@ -4,6 +4,7 @@ import * as api from "./lib/api";
 import type { EngineStatus, TransportState } from "./lib/api";
 import type { Clip, MediaAsset, Project, SnapMode, Track, TrackKind } from "./lib/types";
 import { TRACK_COLORS, clipLengthBeats, newId, projectEndBeat, snapBeat } from "./lib/types";
+import { History } from "./lib/history";
 import TopBar from "./components/TopBar";
 import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
@@ -57,6 +58,8 @@ export default function App() {
   const [armed, setArmed] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [input, setInput] = useState<api.InputInfo | null>(null);
+  const history = useRef(new History<Project>());
+  const [historyDepth, setHistoryDepth] = useState({ undo: 0, redo: 0 });
 
   const noticeTimer = useRef<number | null>(null);
   const projectRef = useRef<Project | null>(null);
@@ -88,27 +91,40 @@ export default function App() {
       .catch((e) => setSaveState(`not saved: ${String(e)}`));
   }, []);
 
+  /** Write the project out and hand it to the engine. */
+  const persist = useCallback((next: Project) => {
+    setSaveState("saving…");
+    api
+      .projectSave(next)
+      .then(() => {
+        const now = new Date();
+        setSaveState(
+          `saved ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`
+        );
+      })
+      .catch((e) => {
+        setSaveState("not saved");
+        setError(String(e));
+      });
+  }, []);
+
+  const syncHistory = useCallback(() => {
+    setHistoryDepth(history.current.depth);
+  }, []);
+
   const mutate = useCallback(
-    (fn: (project: Project) => Project) => {
+    (fn: (project: Project) => Project, coalesce = false) => {
       const current = projectRef.current;
       if (!current) return;
       const next = fn(current);
+      // One history entry per gesture: a slider drag keeps folding into the
+      // entry it started until the pointer rests.
+      history.current.push(current, coalesce);
+      syncHistory();
       applyProject(next);
-      setSaveState("saving…");
-      api
-        .projectSave(next)
-        .then(() => {
-          const now = new Date();
-          setSaveState(
-            `saved ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`
-          );
-        })
-        .catch((e) => {
-          setSaveState("not saved");
-          setError(String(e));
-        });
+      persist(next);
     },
-    [applyProject]
+    [applyProject, persist, syncHistory]
   );
 
   useEffect(() => {
@@ -174,17 +190,20 @@ export default function App() {
 
   const updateTrack = useCallback(
     (id: string, patch: Partial<Track>) => {
-      mutate((p) => ({
-        ...p,
-        tracks: p.tracks.map((track) => (track.id === id ? { ...track, ...patch } : track)),
-      }));
+      mutate(
+        (p) => ({
+          ...p,
+          tracks: p.tracks.map((track) => (track.id === id ? { ...track, ...patch } : track)),
+        }),
+        true
+      );
     },
     [mutate]
   );
 
   const setMasterGain = useCallback(
     (gain: number) => {
-      mutate((p) => ({ ...p, master_gain: gain }));
+      mutate((p) => ({ ...p, master_gain: gain }), true);
       void api.setMasterGain(gain).catch(() => undefined);
     },
     [mutate]
@@ -264,6 +283,44 @@ export default function App() {
   const noteOff = useCallback((trackId: string, note: number) => {
     void api.noteOff(trackId, note).catch(() => undefined);
   }, []);
+
+  const undo = useCallback(() => {
+    const current = projectRef.current;
+    if (!current) return;
+    const previous = history.current.undo(current);
+    if (!previous) return;
+    applyProject(previous);
+    persist(previous);
+    syncHistory();
+  }, [applyProject, persist, syncHistory]);
+
+  const redo = useCallback(() => {
+    const current = projectRef.current;
+    if (!current) return;
+    const next = history.current.redo(current);
+    if (!next) return;
+    applyProject(next);
+    persist(next);
+    syncHistory();
+  }, [applyProject, persist, syncHistory]);
+
+  // Ctrl+Z / Ctrl+Shift+Z (and Ctrl+Y) run the same history as the buttons.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+      } else if (key === "y") {
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
 
   const onPlay = useCallback(async () => {
     try {
@@ -698,6 +755,10 @@ export default function App() {
         onStop={onStop}
         onPrev={onPrev}
         onNext={onNext}
+        onUndo={undo}
+        onRedo={redo}
+        canUndo={historyDepth.undo > 0}
+        canRedo={historyDepth.redo > 0}
         onTempo={onTempo}
         onImport={importClick}
         onSave={saveNow}

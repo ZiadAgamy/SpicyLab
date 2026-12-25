@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowUUpLeft,
+  ArrowUUpRight,
   DotsThree,
   FloppyDisk,
   Pause,
@@ -25,6 +27,10 @@ type Props = {
   onStop: () => void;
   onPrev: () => void;
   onNext: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   onTempo: (bpm: number) => void;
   onImport: () => void;
   onSave: () => void;
@@ -65,6 +71,10 @@ export default function TopBar({
   onStop,
   onPrev,
   onNext,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
   onTempo,
   onImport,
   onSave,
@@ -148,6 +158,24 @@ export default function TopBar({
           aria-label="To end"
         >
           <SkipForward size={13} weight="regular" />
+        </button>
+        <button
+          className="tb"
+          onClick={onUndo}
+          disabled={!canUndo}
+          title={canUndo ? "Undo the last edit (Ctrl+Z)" : "Nothing to undo"}
+          aria-label="Undo"
+        >
+          <ArrowUUpLeft size={13} weight="regular" />
+        </button>
+        <button
+          className="tb"
+          onClick={onRedo}
+          disabled={!canRedo}
+          title={canRedo ? "Redo (Ctrl+Shift+Z)" : "Nothing to redo"}
+          aria-label="Redo"
+        >
+          <ArrowUUpRight size={13} weight="regular" />
         </button>
         <button
           className={`tb rec${recording ? " on" : ""}`}
