@@ -2201,3 +2201,32 @@ input {
   text-transform: uppercase;
   color: var(--txt3);
 }
+
+/* past the end of the clip the grid keeps going, so the editor fills the dock,
+   but it is dimmed: that part is not in the pattern */
+.proll-past {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.3);
+  border-left: 1px solid rgba(240, 236, 229, 0.18);
+  pointer-events: none;
+}
+.proll-zoom {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  margin-left: 10px;
+}
+.proll-zoom .abtn {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 9px;
+}
+.proll-zoom .num {
+  font-size: 9px;
+  color: var(--txt3);
+  min-width: 58px;
+  text-align: center;
+}

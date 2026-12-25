@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Minus, Plus } from "@phosphor-icons/react";
+import { STEP_WEIGHT } from "../lib/icons";
 import type { Clip, Note, SnapMode, Track } from "../lib/types";
 import { BEATS_PER_BAR, clipLengthBeats, newId, noteName, snapStep } from "../lib/types";
 
@@ -38,7 +40,6 @@ export default function PianoRoll({
   clip,
   track,
   tempo,
-  pxPerBeat,
   snap,
   playheadBeat,
   onNotes,
@@ -46,18 +47,60 @@ export default function PianoRoll({
   const notes = useMemo(() => clip.notes ?? [], [clip.notes]);
   const clipBeats = Math.max(1, clipLengthBeats(clip, tempo));
   const step = snapStep(snap);
+  // The editor has its own scale: a short pattern opens filling the whole
+  // dock, and the +/- buttons zoom from there. It does not follow the
+  // arrangement, where four beats can be 60 pixels wide.
+  const [viewWidth, setViewWidth] = useState(0);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const fitZoom = Math.max(
+    24,
+    Math.min(400, ((viewWidth || 900) - KEYS_W - 12) / clipBeats)
+  );
+  const pxPerBeat = zoom ?? fitZoom;
+  const clipWidth = clipBeats * pxPerBeat;
+  const gridWidth = Math.max(clipWidth, viewWidth - KEYS_W, 320);
+  const gridBeats = Math.max(clipBeats, gridWidth / pxPerBeat);
 
-  const [preview, setPreview] = useState<Note | null>(null);
+
+  const [preview, setPreviewState] = useState<Note | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // The note list and the note under the pointer are also kept in refs: a
+  // gesture ends on a window event, and that handler must see the notes as
+  // they are now, not as they were when the press started.
+  const notesRef = useRef<Note[]>(notes);
+  const previewRef = useRef<Note | null>(null);
+  const setPreview = useCallback((note: Note | null) => {
+    previewRef.current = note;
+    setPreviewState(note);
+  }, []);
+  useEffect(() => {
+    notesRef.current = notes;
+  }, [notes]);
+  useEffect(() => {
+    setZoom(null);
+  }, [clip.id]);
 
   // open with middle C in view rather than the very top of the range
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = (HIGH - 76) * ROW_H;
   }, [clip.id]);
+
+  // the editor always fills the dock: the grid is as wide as the clip or the
+  // window, whichever is longer, so there is never dead space to the right
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setViewWidth(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const snapTo = useCallback(
     (value: number) => (step > 0 ? Math.round(value / step) * step : value),
@@ -93,19 +136,21 @@ export default function PianoRoll({
 
   const onPointerUp = useCallback(() => {
     const state = dragRef.current;
+    const current = previewRef.current;
     dragRef.current = null;
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
-    setPreview((current) => {
-      if (state && current && current.id === state.id) {
-        const next = notes.some((note) => note.id === current.id)
-          ? notes.map((note) => (note.id === current.id ? current : note))
-          : [...notes, current];
-        commit(next);
-      }
-      return null;
-    });
-  }, [commit, notes, onPointerMove]);
+    if (state && current && current.id === state.id) {
+      const base = notesRef.current;
+      const next = base.some((note) => note.id === current.id)
+        ? base.map((note) => (note.id === current.id ? current : note))
+        : [...base, current];
+      // keep the ref in step so a second press straight after sees this note
+      notesRef.current = next;
+      commit(next);
+    }
+    setPreview(null);
+  }, [commit, onPointerMove, setPreview]);
 
   useEffect(() => {
     return () => {
@@ -151,6 +196,8 @@ export default function PianoRoll({
   // so one gesture sets the pitch, the start and the length.
   const addNote = (event: React.PointerEvent) => {
     if (event.button !== 0) return;
+    // past the end of the clip is not part of the pattern
+    if (beatAt(event.clientX) >= clipBeats) return;
     const start = Math.max(0, Math.min(clipBeats - (step || 0.25), snapTo(beatAt(event.clientX))));
     const length = Math.min(step > 0 ? step : 1, clipBeats - start);
     const note: Note = {
@@ -185,7 +232,6 @@ export default function PianoRoll({
   );
   const ghost = preview && !notes.some((note) => note.id === preview.id) ? preview : null;
 
-  const gridWidth = Math.max(560, clipBeats * pxPerBeat);
   const bars = Math.ceil(clipBeats / BEATS_PER_BAR);
   const playheadInClip = playheadBeat - clip.start_beat;
   const showPlayhead = playheadInClip >= 0 && playheadInClip <= clipBeats;
@@ -201,6 +247,26 @@ export default function PianoRoll({
         <span className="proll-hint">
           Click the grid to add a note · drag to move · drag the right edge to lengthen ·
           double-click or right-click a note to delete
+        </span>
+        <span className="proll-zoom">
+          <button
+            className="abtn"
+            onClick={() => setZoom(Math.max(8, pxPerBeat / 1.3))}
+            title="Zoom out"
+          >
+            <Minus size={10} weight={STEP_WEIGHT} />
+          </button>
+          <span className="num">{Math.round(pxPerBeat)} px/beat</span>
+          <button
+            className="abtn"
+            onClick={() => setZoom(Math.min(400, pxPerBeat * 1.3))}
+            title="Zoom in"
+          >
+            <Plus size={10} weight={STEP_WEIGHT} />
+          </button>
+          <button className="abtn" onClick={() => setZoom(null)} title="Fit the clip to the editor">
+            FIT
+          </button>
         </span>
       </div>
 
@@ -244,7 +310,7 @@ export default function PianoRoll({
               );
             })}
 
-            {Array.from({ length: bars * BEATS_PER_BAR }, (_, beat) => (
+            {Array.from({ length: Math.ceil(gridBeats) }, (_, beat) => (
               <i
                 key={`beat-${beat}`}
                 className={`proll-beat${beat % BEATS_PER_BAR === 0 ? " bar" : ""}`}
@@ -288,12 +354,21 @@ export default function PianoRoll({
               );
             })}
 
+            {gridWidth > clipWidth && (
+              <div
+                className="proll-past"
+                style={{ left: clipWidth, width: gridWidth - clipWidth }}
+              />
+            )}
+
             {showPlayhead && (
               <div className="proll-playhead" style={{ left: playheadInClip * pxPerBeat }} />
             )}
 
             {notes.length === 0 && !preview && (
-              <div className="proll-empty">Click anywhere in the grid to write the first note</div>
+              <div className="proll-empty" style={{ width: clipWidth }}>
+                Click anywhere in the grid to write the first note
+              </div>
             )}
           </div>
         </div>
