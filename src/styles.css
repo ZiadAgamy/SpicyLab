@@ -2356,6 +2356,12 @@ select,
   opacity: 0.5;
 }
 
+.ip-row .ip-v {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ip-sample {
   flex: 1 1 auto;
   min-width: 0;

@@ -84,7 +84,7 @@ export default function InstrumentPanel({
             )}
           </div>
         </Row>
-        <Row label="File" value={sample ? (sampleName ?? "missing") : "-"}>
+        <Row label="File" value="">
           <span className="ip-sample" title={sampleName ?? ""}>
             {sample ? (sampleName ?? "file missing") : "no sample loaded"}
           </span>
