@@ -508,10 +508,17 @@ fn main() {
                     None => restore_window(app.handle(), &window),
                 }
                 let handle = app.handle().clone();
+                // A proof launch sizes the window on purpose; that size must not
+                // become the size he gets next time he opens the app.
+                let proof_size = size_arg(&std::env::args().collect::<Vec<_>>()).is_some();
                 let last_saved = std::sync::Arc::new(std::sync::Mutex::new(
                     std::time::Instant::now() - std::time::Duration::from_secs(5),
                 ));
-                window.on_window_event(move |event| match event {
+                window.on_window_event(move |event| {
+                    if proof_size {
+                        return;
+                    }
+                    match event {
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
                         // Remember the shape while he works, at most twice a second.
                         let mut last = last_saved.lock().unwrap();
@@ -522,6 +529,7 @@ fn main() {
                     }
                     tauri::WindowEvent::CloseRequested { .. } => save_window_state(&handle),
                     _ => {}
+                    }
                 });
             }
             Ok(())

@@ -59,7 +59,7 @@ export default function InstrumentPanel({ track, onChange }: Props) {
         </div>
         <Row
           label="Octave"
-          value={`${synth.octave > 0 ? "+" : ""}${synth.octave} · C${3 + synth.octave}`}
+          value={`C${3 + synth.octave}`}
         >
           <div className="ip-steps">
             {OCTAVES.map((octave) => (
