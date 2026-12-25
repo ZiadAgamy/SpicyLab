@@ -248,6 +248,13 @@ fn launch_zoom_demo() -> bool {
     std::env::args().any(|arg| arg == "--zoom-demo")
 }
 
+/// `--octave-demo`: select the first instrument track and set its octave to
+/// +1 on launch, so the keyboard labels can be seen following it.
+#[tauri::command]
+fn launch_octave_demo() -> bool {
+    std::env::args().any(|arg| arg == "--octave-demo")
+}
+
 /// `--about`: open the About panel on launch, for proofs.
 #[tauri::command]
 fn launch_about() -> bool {
@@ -442,6 +449,7 @@ fn main() {
             set_master_gain,
             launch_tab,
             launch_zoom_demo,
+            launch_octave_demo,
             launch_about,
             launch_history_demo,
             launch_export

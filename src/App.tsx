@@ -47,6 +47,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tapping, setTapping] = useState(false);
+  const updateTrackRef = useRef<
+    ((id: string, patch: Partial<Track>) => void) | null
+  >(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
@@ -418,6 +421,8 @@ export default function App() {
     tap.base = null;
     setTapping(false);
   }, [persist, syncHistory]);
+
+  updateTrackRef.current = updateTrack;
 
   const onTapTempo = useCallback(() => {
     const now = performance.now();
@@ -883,6 +888,36 @@ export default function App() {
       timers.forEach((id) => window.clearTimeout(id));
     };
   }, [applyProject, flashNotice, syncHistory]);
+
+  // --octave-demo: put the first instrument track at +1 octave and select it,
+  // so the keyboard's own labels can be checked against the setting.
+  useEffect(() => {
+    let cancelled = false;
+    const timers: number[] = [];
+    api
+      .launchOctaveDemo()
+      .then((enabled) => {
+        if (!enabled || cancelled) return;
+        timers.push(
+          window.setTimeout(() => {
+            const project = projectRef.current;
+            if (!project) return;
+            const track = project.tracks.find((item) => item.kind === "instrument");
+            if (!track) return;
+            setSelectedTrack(track.id);
+            updateTrackRef.current?.(track.id, {
+              synth: { ...track.synth, octave: 1 },
+            });
+            flashNotice("octave check: OCTAVE +1, the keyboard should start at C4");
+          }, 2500)
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [flashNotice]);
 
   // --zoom-demo: wheel over the arrangement at a fixed pointer and report the
   // beat that sat under the pointer before and after, so the anchoring can be

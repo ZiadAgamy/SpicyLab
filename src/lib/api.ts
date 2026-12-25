@@ -48,6 +48,9 @@ export const launchHistoryDemo = () => invoke<boolean>("launch_history_demo");
 /** True when the app was started with --about, for proofs. */
 export const launchAbout = () => invoke<boolean>("launch_about");
 
+// --octave-demo: set the first instrument to +1 octave on launch, for proofs
+export const launchOctaveDemo = () => invoke<boolean>("launch_octave_demo");
+
 // --zoom-demo: wheel over the arrangement on launch, for proofs
 export const launchZoomDemo = () => invoke<boolean>("launch_zoom_demo");
 export const projectOpen = (path: string) => invoke<Project>("project_open", { path });
