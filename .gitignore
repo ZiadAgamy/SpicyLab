@@ -1,16 +1,4 @@
-# Rust build output
-/target/
-**/*.rs.bk
-
-# Generated audio and raw captures
-*.wav
-*.raw
-
-# Local scratch
-/tmp/
-*.tmp
+/target
+/node_modules
+/dist
 *.log
-.DS_Store
-*.swp
-.vscode/
-.idea/

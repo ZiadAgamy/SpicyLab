@@ -1,0 +1,77 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: create release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: tag must match the app version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app="$(sed -n 's/.*APP_VERSION = "\(.*\)".*/\1/p' src/lib/version.ts)"
+          echo "tag=$tag app=$app"
+          if [ -z "$app" ] || [ "$tag" != "$app" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match APP_VERSION ($app) in src/lib/version.ts"
+            exit 1
+          fi
+
+      - name: create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "SpicyLab $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag
+
+  linux:
+    name: build linux app
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev libasound2-dev pkg-config build-essential
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: build frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: build app
+        run: cargo build --release -p spicylab-app
+
+      - name: package
+        run: |
+          mkdir -p release-assets
+          tar czf "release-assets/spicylab-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" \
+            -C target/release spicylab-app
+
+      - name: attach the binary to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" release-assets/*.tar.gz --clobber

@@ -38,6 +38,8 @@ fn find_headless_conf() -> Option<std::path::PathBuf> {
     cands.push(std::path::PathBuf::from("alsa/headless-null.conf"));
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
+            // workspace layout: <repo>/target/release -> <repo>/engine/alsa
+            cands.push(dir.join("../../engine/alsa/headless-null.conf"));
             cands.push(dir.join("../../alsa/headless-null.conf"));
             cands.push(dir.join("alsa/headless-null.conf"));
         }

@@ -1,0 +1,35 @@
+import type { EngineStatus } from "../lib/api";
+
+type Props = {
+  status: EngineStatus | null;
+  error: string | null;
+  testTone: boolean;
+  onToggleTestTone: () => void;
+};
+
+export default function StatusBar({ status, error, testTone, onToggleTestTone }: Props) {
+  const engine = status
+    ? `${status.device} · ${(status.sample_rate / 1000).toFixed(1)} kHz · ${
+        status.period_frames
+      } frames/period · ${status.paced_by}`
+    : "engine starting…";
+
+  return (
+    <footer className="statusbar">
+      <span className={`status-dot${error ? " bad" : ""}`} />
+      <span className="status-engine mono">{error ? `engine error: ${error}` : engine}</span>
+
+      <span className="spacer" />
+
+      <button
+        className={`btn ghost small${testTone ? " on" : ""}`}
+        onClick={onToggleTestTone}
+        title="Diagnostic: render a 440 Hz tone at -18 dBFS while the transport plays, so the master meter has real signal to show"
+      >
+        test tone
+      </button>
+      <span className="badge">{status?.headless ? "ALSA · headless null sink" : "ALSA · hardware"}</span>
+      <span className="badge subtle">{status?.host ?? "—"}</span>
+    </footer>
+  );
+}
