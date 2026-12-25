@@ -1928,3 +1928,96 @@ input {
   outline: 1px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* ---- top bar always fits ------------------------------------------------
+   Nothing in the top row may be clipped at any width: the project name gives
+   way first, then the meter labels, then the button labels, so EXPORT,
+   IMPORT, SAVE and the menu button are always fully on screen. */
+.top {
+  overflow: hidden;
+}
+
+.top .proj {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.top .pname {
+  display: inline-block;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.top .mst {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+@media (max-width: 1340px) {
+  .top .pname {
+    max-width: 130px;
+  }
+  .top .mst-block .lb2 {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .top .abtn span {
+    display: none;
+  }
+  .top .abtn {
+    padding: 0 9px;
+  }
+  .top .pname {
+    max-width: 96px;
+  }
+}
+
+@media (max-width: 1000px) {
+  .top .pname,
+  .top .pstate {
+    display: none;
+  }
+  .top .mst-block:nth-child(2) {
+    display: none;
+  }
+  .top .tap {
+    display: none;
+  }
+}
+
+/* the top bar fits at narrow widths: the meter gives way before a button does */
+@media (max-width: 1100px) {
+  .top .mst-block:first-child {
+    display: none;
+  }
+  .top {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 960px) {
+  .top .mst-block {
+    display: none;
+  }
+  .top {
+    padding: 0 10px;
+  }
+  .top .abtn {
+    padding: 0 8px;
+  }
+  .top .counter .vv {
+    font-size: 22px;
+  }
+}
+
+/* at narrow widths hide the whole project block, label included */
+@media (max-width: 1000px) {
+  .top .proj {
+    display: none;
+  }
+}
