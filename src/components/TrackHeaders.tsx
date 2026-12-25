@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, MusicNotes, Waveform, X } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUp, MusicNotes, Record, Waveform, X } from "@phosphor-icons/react";
 import type { Track, TrackKind } from "../lib/types";
 import { trackColor } from "../lib/colors";
-import { ACTION_WEIGHT } from "../lib/icons";
+import { ACTION_WEIGHT, stateWeight } from "../lib/icons";
 
 type Props = {
   tracks: Track[];
@@ -13,6 +13,8 @@ type Props = {
   onSolo: (id: string) => void;
   onDelete: (id: string) => void;
   onMove: (id: string, direction: -1 | 1) => void;
+  armed: string | null;
+  onArm: (id: string) => void;
   onAdd: (kind: TrackKind) => void;
 };
 
@@ -25,6 +27,8 @@ export default function TrackHeaders({
   onSolo,
   onDelete,
   onMove,
+  armed,
+  onArm,
 }: Props) {
   return (
     <aside className="tracks">
@@ -84,6 +88,24 @@ export default function TrackHeaders({
                 S
               </button>
             </span>
+            <button
+              className={`arm${armed === track.id ? " on" : ""}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onArm(track.id);
+              }}
+              disabled={track.kind !== "audio"}
+              title={
+                track.kind !== "audio"
+                  ? "Only audio tracks record: MIDI recording arrives with the piano roll"
+                  : armed === track.id
+                    ? "Armed for recording"
+                    : "Arm this track for recording"
+              }
+              aria-label="Arm for recording"
+            >
+              <Record size={11} weight={stateWeight(armed === track.id)} />
+            </button>
             <span className="tools">
               <button
                 className="tiny"

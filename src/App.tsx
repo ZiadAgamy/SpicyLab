@@ -54,6 +54,9 @@ export default function App() {
   const [saveState, setSaveState] = useState("not saved yet");
   const [meters, setMeters] = useState<Record<string, number>>({});
   const [masterDb, setMasterDb] = useState(-60);
+  const [armed, setArmed] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [input, setInput] = useState<api.InputInfo | null>(null);
 
   const noticeTimer = useRef<number | null>(null);
   const projectRef = useRef<Project | null>(null);
@@ -187,6 +190,73 @@ export default function App() {
     [mutate]
   );
 
+  // Capture device for the record control: null means this machine has none.
+  useEffect(() => {
+    void api
+      .inputInfo()
+      .then(setInput)
+      .catch(() => setInput(null));
+  }, []);
+
+  /** Stop capturing, bring the take in as a clip and stop the transport. */
+  const finishRecording = useCallback(async () => {
+    try {
+      const take = await api.recordStop();
+      setRecording(false);
+      setTransport(await api.stop());
+      setBusy(true);
+      const asset = await api.importAudio(take.path);
+      mutate((prev) => {
+        const track =
+          prev.tracks.find((t) => t.id === take.track_id) ??
+          prev.tracks.find((t) => t.kind === "audio");
+        if (!track) return prev;
+        const clip: Clip = {
+          id: newId("clip"),
+          track_id: track.id,
+          media_id: asset.id,
+          name: take.name.replace(/\.wav$/i, ""),
+          start_beat: take.start_beat,
+          source_offset_sec: 0,
+          duration_sec: asset.duration_sec,
+          gain: 1,
+        };
+        const tracks = prev.tracks.some((t) => t.id === track.id)
+          ? prev.tracks
+          : [...prev.tracks, track];
+        return {
+          ...prev,
+          tracks,
+          media: [...prev.media, asset],
+          clips: [...prev.clips, clip],
+        };
+      });
+      setNotice(`Recorded ${asset.duration_sec.toFixed(1)} s of audio`);
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+      setRecording(false);
+    } finally {
+      setBusy(false);
+    }
+  }, [mutate]);
+
+  const onRecord = useCallback(async () => {
+    if (recording) {
+      await finishRecording();
+      return;
+    }
+    if (!armed) return;
+    try {
+      await api.recordStart(armed);
+      setRecording(true);
+      setError(null);
+      setNotice("Recording: press record or stop to finish the take");
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [recording, armed, finishRecording]);
+
   const noteOn = useCallback((trackId: string, note: number) => {
     void api.noteOn(trackId, note).catch(() => undefined);
   }, []);
@@ -206,11 +276,15 @@ export default function App() {
 
   const onStop = useCallback(async () => {
     try {
+      if (recording) {
+        await finishRecording();
+        return;
+      }
       setTransport(await api.stop());
     } catch (e) {
       setError(String(e));
     }
-  }, []);
+  }, [recording, finishRecording]);
 
   const onTempo = useCallback(
     async (bpm: number) => {
@@ -608,6 +682,18 @@ export default function App() {
         onTempo={onTempo}
         onImport={importClick}
         onSave={saveNow}
+        onRecord={onRecord}
+        recording={recording}
+        canRecord={recording || Boolean(armed && input)}
+        recordHint={
+          recording
+            ? "Stop recording and put the take on the track"
+            : !input
+              ? "Record: this machine has no capture device"
+              : !armed
+                ? "Record: arm an audio track first (the red dot on the track)"
+                : `Record onto the armed track (${input.device})`
+        }
         onAbout={() => setAboutOpen(true)}
         busy={busy}
       />
@@ -635,6 +721,8 @@ export default function App() {
           onSolo={toggleSolo}
           onDelete={deleteTrack}
           onMove={moveTrack}
+          armed={armed}
+          onArm={(id) => setArmed((current) => (current === id ? null : id))}
           onAdd={addTrack}
         />
         <Arrangement

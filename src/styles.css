@@ -518,6 +518,34 @@ input {
   border-color: var(--line);
   color: var(--txt2);
 }
+.trow .arm {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line2);
+  color: #8a7f74;
+  background: transparent;
+}
+.trow .arm:hover:not(:disabled) {
+  border-color: var(--line);
+  color: #d8b7ae;
+}
+.trow .arm.on {
+  color: #ff6a5c;
+  border-color: #7a3129;
+  background: #2a1512;
+}
+.trow .arm:disabled {
+  color: #3d3934;
+  border-color: #232120;
+}
+.tb.rec.on {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
 .trow .ms button.on {
   background: var(--bone);
   border-color: var(--bone);

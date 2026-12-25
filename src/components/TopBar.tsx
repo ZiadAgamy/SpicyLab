@@ -16,6 +16,10 @@ type Props = {
   onTempo: (bpm: number) => void;
   onImport: () => void;
   onSave: () => void;
+  onRecord: () => void;
+  recording: boolean;
+  canRecord: boolean;
+  recordHint: string;
   onAbout: () => void;
   busy: boolean;
 };
@@ -50,6 +54,10 @@ export default function TopBar({
   onTempo,
   onImport,
   onSave,
+  onRecord,
+  recording,
+  canRecord,
+  recordHint,
   onAbout,
   busy,
 }: Props) {
@@ -112,12 +120,13 @@ export default function TopBar({
           <Stop size={13} weight="regular" />
         </button>
         <button
-          className="tb rec"
-          disabled
-          title="Record: this build does not capture audio yet"
-          aria-label="Record"
+          className={`tb rec${recording ? " on" : ""}`}
+          disabled={!canRecord}
+          onClick={onRecord}
+          title={recordHint}
+          aria-label={recording ? "Stop recording" : "Record"}
         >
-          <Record size={14} weight={stateWeight(false)} />
+          <Record size={14} weight={stateWeight(recording)} />
         </button>
       </div>
 

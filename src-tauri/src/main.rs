@@ -2,7 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use spicylab_engine::project::{Clip, MediaAsset, Project, Track};
-use spicylab_engine::{EngineHandle, EngineStatus, MixerState, TransportState};
+use spicylab_engine::{
+    EngineHandle, EngineStatus, InputInfo, MixerState, RecordedTake, TransportState,
+};
 use tauri::{Emitter, Manager, State};
 
 struct AppState {
@@ -63,6 +65,21 @@ fn set_test_tone(on: bool, state: State<'_, AppState>) -> Result<TransportState,
     let engine = state.engine()?;
     engine.set_test_tone(on);
     Ok(engine.state())
+}
+
+#[tauri::command]
+fn input_info(state: State<'_, AppState>) -> Result<Option<InputInfo>, String> {
+    state.engine().map(|engine| engine.input_info())
+}
+
+#[tauri::command]
+fn record_start(track_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.record_start(&track_id)
+}
+
+#[tauri::command]
+fn record_stop(state: State<'_, AppState>) -> Result<RecordedTake, String> {
+    state.engine()?.record_stop()
 }
 
 #[tauri::command]
@@ -328,6 +345,9 @@ fn main() {
             import_audio,
             pick_audio_file,
             mixer_state,
+            input_info,
+            record_start,
+            record_stop,
             note_on,
             note_off,
             set_master_gain,

@@ -51,6 +51,21 @@ export type MixerState = {
 };
 
 export const mixerState = () => invoke<MixerState>("mixer_state");
+
+export type InputInfo = { device: string; channels: number; sample_rate: number };
+export type RecordedTake = {
+  path: string;
+  name: string;
+  track_id: string;
+  start_beat: number;
+  duration_sec: number;
+  sample_rate: number;
+};
+
+/** The capture device, or null when the machine has none. */
+export const inputInfo = () => invoke<InputInfo | null>("input_info");
+export const recordStart = (trackId: string) => invoke<void>("record_start", { trackId });
+export const recordStop = () => invoke<RecordedTake>("record_stop");
 export const noteOn = (trackId: string, note: number) =>
   invoke<void>("note_on", { trackId, note });
 export const noteOff = (trackId: string, note: number) =>

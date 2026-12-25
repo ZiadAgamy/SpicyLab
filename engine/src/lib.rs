@@ -8,7 +8,7 @@
 //! playhead follows audio time rather than a UI animation.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{BufferSize, FromSample, SampleFormat, SizedSample, StreamConfig};
+use cpal::{BufferSize, FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -31,6 +31,8 @@ const PPQ: f64 = 960.0;
 const REQUESTED_PERIOD: u32 = 512;
 const MAX_VOICES: usize = 16;
 const DELAY_SECONDS: f32 = 2.0;
+/// Ceiling on one take: ten minutes at the capture rate.
+const MAX_RECORD_SAMPLES: usize = 44_100 * 600;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EngineStatus {
@@ -65,6 +67,24 @@ pub struct TransportState {
 pub struct TrackLevel {
     pub id: String,
     pub peak_db: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InputInfo {
+    pub device: String,
+    pub channels: u32,
+    pub sample_rate: u32,
+}
+
+/// One finished take: where the audio is, where it belongs on the timeline.
+#[derive(Debug, Clone, Serialize)]
+pub struct RecordedTake {
+    pub path: String,
+    pub name: String,
+    pub track_id: String,
+    pub start_beat: f64,
+    pub duration_sec: f64,
+    pub sample_rate: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -276,6 +296,13 @@ struct Shared {
     master_peak: Mutex<f32>,
     notes: Mutex<Vec<NoteEvent>>,
     project_path: Mutex<PathBuf>,
+    recording: AtomicBool,
+    rec_frames: AtomicU64,
+    rec: Mutex<Vec<f32>>,
+    rec_track: Mutex<Option<String>>,
+    input_name: Mutex<Option<String>>,
+    input_channels: AtomicU32,
+    input_rate: AtomicU32,
 }
 
 impl Shared {
@@ -304,6 +331,13 @@ impl Shared {
             master_peak: Mutex::new(0.0),
             notes: Mutex::new(Vec::new()),
             project_path: Mutex::new(default_project_path()),
+            recording: AtomicBool::new(false),
+            rec_frames: AtomicU64::new(0),
+            rec: Mutex::new(Vec::new()),
+            rec_track: Mutex::new(None),
+            input_name: Mutex::new(None),
+            input_channels: AtomicU32::new(0),
+            input_rate: AtomicU32::new(0),
         }
     }
 }
@@ -311,6 +345,7 @@ impl Shared {
 pub struct Engine {
     shared: Arc<Shared>,
     _stream: Option<cpal::Stream>,
+    _input: Option<cpal::Stream>,
     status: EngineStatus,
 }
 
@@ -380,6 +415,7 @@ impl Engine {
         Self {
             shared,
             _stream: None,
+            _input: None,
             status,
         }
     }
@@ -426,6 +462,13 @@ impl Engine {
             master_peak: Mutex::new(0.0),
             notes: Mutex::new(Vec::new()),
             project_path: Mutex::new(default_project_path()),
+            recording: AtomicBool::new(false),
+            rec_frames: AtomicU64::new(0),
+            rec: Mutex::new(Vec::new()),
+            rec_track: Mutex::new(None),
+            input_name: Mutex::new(None),
+            input_channels: AtomicU32::new(0),
+            input_rate: AtomicU32::new(0),
         });
 
         let stream = match make_stream(&device, format, &config, &shared) {
@@ -451,6 +494,30 @@ impl Engine {
         *shared.stream_start.lock().unwrap() = Some(Instant::now());
         shared.stream_frames.store(0, Ordering::Relaxed);
 
+        // Capture device for recording. A machine without one is not an error:
+        // the app runs and the record control says why it cannot arm.
+        let input = match open_input(&shared) {
+            Ok((stream, name, channels, rate)) => {
+                *shared.input_name.lock().unwrap() = Some(name.clone());
+                shared.input_channels.store(channels as u32, Ordering::Relaxed);
+                shared.input_rate.store(rate, Ordering::Relaxed);
+                match stream.play() {
+                    Ok(()) => {
+                        eprintln!("spicylab: capture device {name} at {rate} Hz, {channels} ch");
+                        Some(stream)
+                    }
+                    Err(error) => {
+                        eprintln!("spicylab: capture device {name} would not start: {error}");
+                        None
+                    }
+                }
+            }
+            Err(error) => {
+                eprintln!("spicylab: no capture device: {error}");
+                None
+            }
+        };
+
         let measured_period = shared.period_frames.load(Ordering::Relaxed);
         let status = EngineStatus {
             device: device_name,
@@ -475,6 +542,7 @@ impl Engine {
         Ok(Self {
             shared,
             _stream: Some(stream),
+            _input: input,
             status,
         })
     }
@@ -509,7 +577,8 @@ pub fn start() -> Result<EngineHandle, String> {
         })
         .map_err(|e| format!("could not start the audio thread: {e}"))?;
 
-    match rx.recv_timeout(Duration::from_secs(10)) {
+    // Opening a device can take a few seconds on a cold or slow machine.
+    match rx.recv_timeout(Duration::from_secs(30)) {
         Ok(result) => result,
         Err(e) => Err(format!("audio thread did not report back: {e}")),
     }
@@ -597,6 +666,72 @@ impl EngineHandle {
                 on: false,
             });
         }
+    }
+
+    /// The capture device, when the machine has one.
+    pub fn input_info(&self) -> Option<InputInfo> {
+        let device = self.shared.input_name.lock().unwrap().clone()?;
+        Some(InputInfo {
+            device,
+            channels: self.shared.input_channels.load(Ordering::Relaxed),
+            sample_rate: self.shared.input_rate.load(Ordering::Relaxed),
+        })
+    }
+
+    /// Arm and start recording onto a track. The transport starts too.
+    pub fn record_start(&self, track_id: &str) -> Result<(), String> {
+        if self.input_info().is_none() {
+            return Err(
+                "no capture device: recording needs a microphone or line input".to_string(),
+            );
+        }
+        if self.shared.recording.load(Ordering::Relaxed) {
+            return Err("already recording".to_string());
+        }
+        self.shared.rec.lock().unwrap().clear();
+        self.shared.rec_frames.store(0, Ordering::Relaxed);
+        *self.shared.rec_track.lock().unwrap() = Some(track_id.to_string());
+        self.shared.recording.store(true, Ordering::Relaxed);
+        self.play();
+        Ok(())
+    }
+
+    /// Stop capturing and hand back the take as a WAV in the temp directory.
+    /// Importing it into the project is the caller's job, so the take goes
+    /// through the same decode, hash and peak path as any other sample.
+    pub fn record_stop(&self) -> Result<RecordedTake, String> {
+        if !self.shared.recording.load(Ordering::Relaxed) {
+            return Err("not recording".to_string());
+        }
+        self.shared.recording.store(false, Ordering::Relaxed);
+        let rate = self.shared.input_rate.load(Ordering::Relaxed).max(1);
+        let samples = {
+            let mut buf = self.shared.rec.lock().unwrap();
+            std::mem::take(&mut *buf)
+        };
+        self.shared.rec_frames.store(0, Ordering::Relaxed);
+        let track_id = self
+            .shared
+            .rec_track
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default();
+        let start_beat = self.shared.clock.lock().unwrap().anchor_beats;
+        if samples.len() < (rate as usize / 10).max(1) {
+            return Err("nothing was captured: check the input device and its level".to_string());
+        }
+        let name = format!("take-{}.wav", now_ms());
+        let path = std::env::temp_dir().join(&name);
+        project::write_wav_f32(&path, rate, &samples)?;
+        Ok(RecordedTake {
+            path: path.to_string_lossy().to_string(),
+            name,
+            track_id,
+            start_beat,
+            duration_sec: samples.len() as f64 / rate as f64,
+            sample_rate: rate,
+        })
     }
 
     pub fn mixer_state(&self) -> MixerState {
@@ -1010,6 +1145,72 @@ fn make_stream(
         other => return Err(format!("unsupported sample format {other:?}")),
     };
     built.map_err(|e| format!("could not build output stream: {e}"))
+}
+
+/// Open the default capture device. Recording is paced by the output clock, so
+/// whatever the input device offers is taken as it comes and the take is
+/// written at the rate the device actually runs at.
+fn open_input(
+    shared: &Arc<Shared>,
+) -> Result<(cpal::Stream, String, u16, u32), String> {
+    let host = cpal::default_host();
+    let device = host
+        .default_input_device()
+        .ok_or_else(|| "no default input device".to_string())?;
+    let name = device.name().unwrap_or_else(|_| "<unnamed>".into());
+    let supported = device
+        .default_input_config()
+        .map_err(|e| format!("input '{name}' has no capture config: {e}"))?;
+    let format = supported.sample_format();
+    let mut config = supported.config();
+    config.buffer_size = BufferSize::Fixed(REQUESTED_PERIOD);
+    let built = match format {
+        SampleFormat::F32 => build_input::<f32>(&device, &config, shared),
+        SampleFormat::I16 => build_input::<i16>(&device, &config, shared),
+        SampleFormat::U16 => build_input::<u16>(&device, &config, shared),
+        SampleFormat::I32 => build_input::<i32>(&device, &config, shared),
+        other => return Err(format!("unsupported capture format {other:?}")),
+    };
+    let stream = built.map_err(|e| format!("could not build the capture stream: {e}"))?;
+    Ok((stream, name, config.channels, config.sample_rate.0))
+}
+
+fn build_input<T>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    shared: &Arc<Shared>,
+) -> Result<cpal::Stream, cpal::BuildStreamError>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let channels = (config.channels as usize).max(1);
+    let state = shared.clone();
+    device.build_input_stream(
+        config,
+        move |data: &[T], _info: &cpal::InputCallbackInfo| {
+            if !state.recording.load(Ordering::Relaxed) || data.is_empty() {
+                return;
+            }
+            let frames = data.len() / channels;
+            let mut buf = state.rec.lock().unwrap();
+            for frame in 0..frames {
+                let base = frame * channels;
+                let mut sum = 0.0f32;
+                for channel in 0..channels {
+                    sum += f32::from_sample(data[base + channel]);
+                }
+                buf.push(sum / channels as f32);
+                if buf.len() >= MAX_RECORD_SAMPLES {
+                    state.recording.store(false, Ordering::Relaxed);
+                    break;
+                }
+            }
+            state.rec_frames.store(buf.len() as u64, Ordering::Relaxed);
+        },
+        move |error| eprintln!("spicylab: capture stream error: {error}"),
+        None,
+    )
 }
 
 fn build_stream<T>(
