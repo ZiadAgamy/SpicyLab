@@ -30,6 +30,8 @@ type Props = {
   onSelectTrack: (id: string) => void;
   onUpdateTrack: (id: string, patch: Partial<Track>) => void;
   onMasterGain: (gain: number) => void;
+  /** Open the effect rack for a track, or "master" for the master bus. */
+  onFx: (target: string) => void;
   onLoadSample: (trackId: string) => void;
   onNoteOn: (trackId: string, note: number) => void;
   onNoteOff: (trackId: string, note: number) => void;
@@ -103,6 +105,7 @@ export default function Mixer({
   onSelectTrack,
   onUpdateTrack,
   onMasterGain,
+  onFx,
   onLoadSample,
   onNoteOn,
   onNoteOff,
@@ -344,6 +347,16 @@ export default function Mixer({
                   </div>
 
                   <div className="sfoot">
+                    <button
+                      className={`fxbtn${(track.fx ?? []).length > 0 ? " on" : ""}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onFx(track.id);
+                      }}
+                      title={`Effects on ${track.name} (${(track.fx ?? []).length})`}
+                    >
+                      FX
+                    </button>
                     <span className="sdb">{gainToDb(track.gain)} dB</span>
                     <span className="speak">{peakLabel(db)}</span>
                   </div>
@@ -382,6 +395,16 @@ export default function Mixer({
                 </div>
               </div>
               <div className="sfoot">
+                <button
+                  className={`fxbtn${(project.master_fx ?? []).length > 0 ? " on" : ""}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onFx("master");
+                  }}
+                  title={`Effects on the master bus (${(project.master_fx ?? []).length})`}
+                >
+                  FX
+                </button>
                 <span className="sdb">{gainToDb(project.master_gain)} dB</span>
                 <span className="speak">2 ch</span>
               </div>

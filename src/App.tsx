@@ -26,6 +26,7 @@ import Arrangement from "./components/Arrangement";
 import Toolbar from "./components/Toolbar";
 import About from "./components/About";
 import Settings from "./components/Settings";
+import FxRack from "./components/FxRack";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
 import ContextMenu from "./components/ContextMenu";
@@ -57,6 +58,7 @@ function makeTrack(kind: TrackKind, index: number): Track {
       gain: 0.7,
       octave: 0,
     },
+    fx: [],
   };
 }
 
@@ -73,6 +75,7 @@ export default function App() {
   const onRecordRef = useRef<(() => void) | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [fxTarget, setFxTarget] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
@@ -1438,6 +1441,27 @@ export default function App() {
       )}
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <FxRack
+        target={fxTarget}
+        title={
+          fxTarget === "master"
+            ? "Master"
+            : project?.tracks.find((t) => t.id === fxTarget)?.name ?? ""
+        }
+        slots={
+          fxTarget === "master"
+            ? project?.master_fx ?? []
+            : project?.tracks.find((t) => t.id === fxTarget)?.fx ?? []
+        }
+        onSlots={(slots) => {
+          if (fxTarget === "master") {
+            mutate((p) => ({ ...p, master_fx: slots }));
+          } else if (fxTarget !== null) {
+            updateTrack(fxTarget, { fx: slots });
+          }
+        }}
+        onClose={() => setFxTarget(null)}
+      />
       <Export
         open={exportOpen}
         busy={busy}
@@ -1512,6 +1536,7 @@ export default function App() {
         onSelectTrack={setSelectedTrack}
         onUpdateTrack={updateTrack}
         onMasterGain={setMasterGain}
+        onFx={(target) => setFxTarget(target)}
         onLoadSample={loadSample}
         onNoteOn={noteOn}
         onNoteOff={noteOff}

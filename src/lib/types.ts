@@ -45,6 +45,8 @@ export type Track = {
   synth: SynthSettings;
   /** Set on an instrument track that plays a sample instead of the oscillator. */
   sample?: Sample | null;
+  /** The built-in effects on this channel, in processing order. */
+  fx: FxSlot[];
 };
 
 /** One note in a MIDI clip. `start` and `length` are in beats. */
@@ -92,6 +94,12 @@ export type MediaAsset = {
   peaks: [number, number][];
 };
 
+export type FxSlot = {
+  kind: string;
+  enabled: boolean;
+  params: Record<string, number>;
+};
+
 export type Project = {
   name: string;
   tempo: number;
@@ -99,6 +107,7 @@ export type Project = {
   clips: Clip[];
   media: MediaAsset[];
   master_gain: number;
+  master_fx: FxSlot[];
 };
 
 export const TRACK_COLORS = ["#d9382f", "#c08a3e", "#4e8f86", "#4e7fb0", "#8b6fae"];

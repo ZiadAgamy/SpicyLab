@@ -338,6 +338,7 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
             delay: Default::default(),
             synth: Default::default(),
             sample: None,
+            fx: Vec::new(),
         });
     }
     let track_id = project

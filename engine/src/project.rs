@@ -87,6 +87,22 @@ impl Default for Delay {
     }
 }
 
+/// One effect in a channel's chain: which effect, whether it is on, and its
+/// named parameters. The engine reads them by name, so adding a parameter to an
+/// effect never needs a schema change.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FxSlot {
+    pub kind: String,
+    #[serde(default = "default_on")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub params: std::collections::BTreeMap<String, f32>,
+}
+
+fn default_on() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sample {
     pub media_id: String,
@@ -145,6 +161,9 @@ pub struct Track {
     /// Some when this instrument plays a sample instead of the oscillator.
     #[serde(default)]
     pub sample: Option<Sample>,
+    /// The built-in effects on this channel, in processing order.
+    #[serde(default)]
+    pub fx: Vec<FxSlot>,
 }
 
 impl Default for Track {
@@ -163,6 +182,7 @@ impl Default for Track {
             delay: Delay::default(),
             synth: Synth::default(),
             sample: None,
+            fx: Vec::new(),
         }
     }
 }
@@ -223,6 +243,9 @@ pub struct Project {
     pub media: Vec<MediaAsset>,
     #[serde(default = "default_gain")]
     pub master_gain: f32,
+    /// Effects on the master bus, in processing order.
+    #[serde(default)]
+    pub master_fx: Vec<FxSlot>,
 }
 
 impl Default for Project {
@@ -235,6 +258,7 @@ impl Default for Project {
             clips: Vec::new(),
             media: Vec::new(),
             master_gain: 1.0,
+            master_fx: Vec::new(),
         }
     }
 }

@@ -1705,6 +1705,125 @@ body.track-dragging {
   }
 }
 
+/* ================= effect rack ================= */
+.modal-rack {
+  width: min(720px, 86vw);
+}
+.fx-slot {
+  border: 1px solid var(--line2);
+  background: var(--tracks-bg);
+}
+.fx-slot.off {
+  opacity: 0.55;
+}
+.fx-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line2);
+}
+.fx-power {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--txt3);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.fx-power.on {
+  color: #fff;
+  background: var(--red);
+  border-color: var(--red);
+}
+.fx-blurb {
+  font-size: 11px;
+  color: var(--txt3);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-tools {
+  display: flex;
+  gap: 2px;
+}
+.fx-params {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 4px 14px;
+  padding: 8px;
+}
+.fx-param {
+  display: grid;
+  grid-template-columns: 46px 1fr 52px;
+  align-items: center;
+  gap: 6px;
+}
+.fx-label {
+  font-size: 10.5px;
+  color: var(--txt3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.fx-value {
+  font-size: 10.5px;
+  color: var(--txt2);
+  text-align: right;
+  white-space: nowrap;
+}
+.fx-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fx-pick {
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  background: var(--panel);
+  color: var(--txt2);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.fx-pick:hover {
+  color: var(--txt);
+  border-color: var(--txt3);
+}
+.fx-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+}
+.fxbtn {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  background: transparent;
+  color: var(--txt3);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.fxbtn.on {
+  color: #fff;
+  background: var(--red);
+  border-color: var(--red);
+}
+.fxbtn:hover {
+  color: var(--txt);
+}
+
 /* ================= settings ================= */
 .modal-narrow {
   width: min(460px, 74vw);

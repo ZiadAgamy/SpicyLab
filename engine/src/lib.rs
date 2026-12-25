@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub mod export;
+pub mod fx;
 pub mod opus_out;
 pub mod project;
 use project::{Project, Track};
@@ -144,8 +145,8 @@ struct TrackPlan {
     id: String,
     gain: f32,
     pan: f32,
-    filter: Option<(f32, f32)>,
-    delay: Option<(f32, f32, f32)>,
+    /// The whole effect chain for this channel.
+    fx: fx::FxSet,
     synth: Option<SynthSettings>,
     sample: Option<SamplePlan>,
     clips: Vec<PlayClip>,
@@ -155,6 +156,7 @@ struct TrackPlan {
 struct Snapshot {
     tracks: Vec<TrackPlan>,
     media: HashMap<String, Arc<Vec<f32>>>,
+    master_fx: fx::FxSet,
 }
 
 impl Snapshot {
@@ -162,6 +164,7 @@ impl Snapshot {
         Self {
             tracks: Vec::new(),
             media: HashMap::new(),
+            master_fx: fx::FxSet::default(),
         }
     }
 }
@@ -244,9 +247,7 @@ impl Biquad {
 }
 
 struct TrackDsp {
-    filter: Biquad,
-    delay: Vec<f32>,
-    delay_pos: usize,
+    fx: fx::FxChain,
     voices: Vec<Voice>,
     /// Which pitches a scheduled MIDI note is currently holding down, so the
     /// sequencer sends each note on and note off exactly once.
@@ -256,9 +257,7 @@ struct TrackDsp {
 impl TrackDsp {
     fn new(sample_rate: u32) -> Self {
         Self {
-            filter: Biquad::default(),
-            delay: vec![0.0; (DELAY_SECONDS * sample_rate as f32) as usize],
-            delay_pos: 0,
+            fx: fx::FxChain::new(sample_rate as f32),
             voices: (0..MAX_VOICES).map(|_| Voice::idle()).collect(),
             gate: [false; 128],
         }
@@ -831,6 +830,7 @@ impl EngineHandle {
         let mut left: Vec<f32> = vec![0.0; block];
         let mut right: Vec<f32> = vec![0.0; block];
         let mut out: Vec<f32> = Vec::with_capacity(total_frames * 2);
+        let mut master_chains = (fx::FxChain::new(sr_f), fx::FxChain::new(sr_f));
         let mut base = 0u64;
         while (base as usize) < total_frames {
             let frames = block.min(total_frames - base as usize);
@@ -856,6 +856,7 @@ impl EngineHandle {
                 &mut left,
                 &mut right,
             );
+            fx::apply_master(&snapshot.master_fx, &mut master_chains, &mut left, &mut right);
             for index in 0..frames {
                 out.push(left[index].clamp(-1.0, 1.0));
                 out.push(right[index].clamp(-1.0, 1.0));
@@ -1081,7 +1082,12 @@ impl EngineHandle {
             .map(|track| build_track_plan(track, project, any_solo))
             .collect();
         let media = self.shared.media.lock().unwrap().clone();
-        *self.shared.snapshot.lock().unwrap() = Arc::new(Snapshot { tracks, media });
+        let master_fx = fx::build_fx(&project.master_fx);
+        *self.shared.snapshot.lock().unwrap() = Arc::new(Snapshot {
+            tracks,
+            media,
+            master_fx,
+        });
 
         // drop dsp state for tracks that no longer exist
         let mut dsp = self.shared.dsp.lock().unwrap();
@@ -1170,24 +1176,39 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         None
     };
 
+    // The chain: the mixer's own filter and delay inserts, plus everything the
+    // rack has switched on. A muted track runs no effects at all.
+    let mut fx = if audible {
+        fx::build_fx(&track.fx)
+    } else {
+        fx::FxSet::default()
+    };
+    if audible && track.filter.enabled {
+        fx.filter = Some([
+            0.0,
+            track.filter.cutoff_hz,
+            track.filter.resonance,
+            1.0,
+            0.0,
+            0.0,
+        ]);
+    }
+    if audible && track.delay.enabled {
+        fx.delay = Some([
+            track.delay.time_ms,
+            track.delay.feedback.clamp(0.0, 0.95),
+            track.delay.mix.clamp(0.0, 1.0),
+            6_000.0,
+            0.0,
+            0.0,
+        ]);
+    }
+
     TrackPlan {
         id: track.id.clone(),
         gain: if audible { track.gain.clamp(0.0, 2.0) } else { 0.0 },
         pan: track.pan.clamp(-1.0, 1.0),
-        filter: if audible && track.filter.enabled {
-            Some((track.filter.cutoff_hz, track.filter.resonance))
-        } else {
-            None
-        },
-        delay: if audible && track.delay.enabled {
-            Some((
-                track.delay.time_ms,
-                track.delay.feedback.clamp(0.0, 0.95),
-                track.delay.mix.clamp(0.0, 1.0),
-            ))
-        } else {
-            None
-        },
+        fx,
         synth,
         sample,
         clips,
@@ -1621,26 +1642,9 @@ fn mix_tracks(
                     }
                 }
 
-                // 3. filter
-                if let Some((cutoff, resonance)) = plan.filter {
-                    dsp.filter.set_lowpass(cutoff, resonance, sr);
-                    for sample in mono.iter_mut() {
-                        *sample = dsp.filter.process(*sample);
-                    }
-                }
-
-                // 4. delay
-                if let Some((time_ms, feedback, mix)) = plan.delay {
-                    let delay_samples =
-                        ((time_ms / 1000.0) * sr).clamp(1.0, (DELAY_SECONDS * sr) - 1.0) as usize;
-                    let len = dsp.delay.len();
-                    for sample in mono.iter_mut() {
-                        let read = (dsp.delay_pos + len - delay_samples) % len;
-                        let echo = dsp.delay[read];
-                        dsp.delay[dsp.delay_pos] = *sample + echo * feedback;
-                        dsp.delay_pos = (dsp.delay_pos + 1) % len;
-                        *sample = *sample * (1.0 - mix) + echo * mix;
-                    }
+                // 3. the channel's effect chain
+                for sample in mono.iter_mut() {
+                    *sample = dsp.fx.process(*sample, &plan.fx);
                 }
 
                 // 5. gain, pan, meters
@@ -1680,6 +1684,10 @@ where
     let mut click_step: f32 = 0.0;
     let mut click_amp: f32 = 0.0;
     let mut last_beat: i64 = i64::MIN;
+
+    // master effect chains, one per side, kept across callbacks
+    let mut master_l = fx::FxChain::new(sr);
+    let mut master_r = fx::FxChain::new(sr);
 
     // scratch buffers, reused every callback
     let mut mono: Vec<f32> = Vec::with_capacity(8192);
@@ -1799,6 +1807,8 @@ where
                     l += value;
                     r += value;
                 }
+                l = master_l.process(l, &snapshot.master_fx);
+                r = master_r.process(r, &snapshot.master_fx);
                 l = l.clamp(-1.0, 1.0);
                 r = r.clamp(-1.0, 1.0);
                 let peak = l.abs().max(r.abs());
