@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import * as api from "../lib/api";
 import { PianoKeys, SlidersHorizontal } from "@phosphor-icons/react";
 import type { Project, Track } from "../lib/types";
 import { trackColor } from "../lib/colors";
 import { ACTION_WEIGHT } from "../lib/icons";
+import { Fader, Slider } from "./Controls";
+import InstrumentPanel from "./InstrumentPanel";
 
 type Props = {
   project: Project;
@@ -58,92 +61,6 @@ function Meter({ db, width = 10 }: { db: number; width?: number }) {
   );
 }
 
-/** Horizontal slider: value 0..1, optional centre tick, drag anywhere to set. */
-function Slider({
-  value,
-  onChange,
-  centre = false,
-  title,
-}: {
-  value: number;
-  onChange: (next: number) => void;
-  centre?: boolean;
-  title: string;
-}) {
-  const ref = useRef<HTMLDivElement | null>(null);
-
-  const set = (clientX: number) => {
-    const el = ref.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const next = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    onChange(next);
-  };
-
-  return (
-    <div
-      className="sld"
-      ref={ref}
-      title={title}
-      onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        set(event.clientX);
-      }}
-      onPointerMove={(event) => {
-        if (event.buttons === 1) set(event.clientX);
-      }}
-    >
-      <i style={{ left: `${Math.max(0, Math.min(1, value)) * 100}%` }} />
-      {centre && <em />}
-    </div>
-  );
-}
-
-/** Vertical fader: value 0..1 from the bottom. */
-function Fader({
-  value,
-  onChange,
-  title,
-}: {
-  value: number;
-  onChange: (next: number) => void;
-  title: string;
-}) {
-  const ref = useRef<HTMLDivElement | null>(null);
-
-  const set = (clientY: number) => {
-    const el = ref.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const next = 1 - (clientY - rect.top) / Math.max(1, rect.height);
-    onChange(Math.max(0, Math.min(1, next)));
-  };
-
-  return (
-    <div
-      className="fader"
-      ref={ref}
-      title={title}
-      onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        set(event.clientY);
-      }}
-      onPointerMove={(event) => {
-        if (event.buttons === 1) set(event.clientY);
-      }}
-    >
-      <i className="slot" />
-      <i
-        className="cap"
-        style={{ bottom: `calc(${Math.max(0, Math.min(1, value)) * 100}% - 6px)` }}
-      >
-        <b />
-        <b />
-      </i>
-    </div>
-  );
-}
-
 export default function Mixer({
   project,
   selectedTrack,
@@ -162,6 +79,19 @@ export default function Mixer({
   useEffect(() => {
     if (!instrument && tab === "keys") setTab("mixer");
   }, [instrument, tab]);
+
+  // --tab instrument opens the dock on the keyboard once a track is selected
+  const askedTab = useRef(false);
+  useEffect(() => {
+    if (askedTab.current || !instrument) return;
+    askedTab.current = true;
+    api
+      .launchTab()
+      .then((tab) => {
+        if (tab === "instrument") setTab("keys");
+      })
+      .catch(() => undefined);
+  }, [instrument]);
 
   return (
     <section className="dock">
@@ -196,63 +126,48 @@ export default function Mixer({
 
       <div className="dbody">
         {tab === "keys" && instrument && (
+          <div className="dbody-keys">
+            <InstrumentPanel
+            track={instrument}
+              onChange={(patch) => onUpdateTrack(instrument.id, patch)}
+            />
           <div className="keyboard">
-            {Array.from({ length: KEYS }, (_, index) => {
-              const note = 48 + index + instrument.synth.octave * 12;
-              const black = BLACK.includes(index % 12);
-              return (
-                <button
-                  key={index}
-                  className={`key${black ? " black" : ""}`}
-                  onPointerDown={(event) => {
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    onNoteOn(instrument.id, note);
-                  }}
-                  onPointerUp={() => onNoteOff(instrument.id, note)}
-                  onPointerLeave={() => onNoteOff(instrument.id, note)}
-                  title={`MIDI note ${note}`}
-                >
-                  {index % 12 === 0 ? `C${Math.floor(index / 12) + 3}` : ""}
-                </button>
+            {(() => {
+              const notes = Array.from(
+                { length: KEYS },
+                (_, index) => 48 + index + instrument.synth.octave * 12
               );
-            })}
-            <div className="keys-settings">
-              <label>
-                wave
-                <select
-                  value={instrument.synth.wave}
-                  onChange={(event) =>
-                    onUpdateTrack(instrument.id, {
-                      synth: {
-                        ...instrument.synth,
-                        wave: event.target.value as "sine" | "saw" | "square",
-                      },
-                    })
-                  }
-                >
-                  <option value="sine">sine</option>
-                  <option value="saw">saw</option>
-                  <option value="square">square</option>
-                </select>
-              </label>
-              <label>
-                octave
-                <select
-                  value={instrument.synth.octave}
-                  onChange={(event) =>
-                    onUpdateTrack(instrument.id, {
-                      synth: { ...instrument.synth, octave: Number(event.target.value) },
-                    })
-                  }
-                >
-                  <option value={-2}>-2</option>
-                  <option value={-1}>-1</option>
-                  <option value={0}>0</option>
-                  <option value={1}>+1</option>
-                  <option value={2}>+2</option>
-                </select>
-              </label>
-            </div>
+              const whiteCount = notes.filter((_, index) => !BLACK.includes(index % 12)).length;
+              const whiteWidth = 100 / whiteCount;
+              let whiteIndex = -1;
+              return notes.map((note, index) => {
+                const black = BLACK.includes(index % 12);
+                if (!black) whiteIndex += 1;
+                const left = black
+                  ? (whiteIndex + 0.68) * whiteWidth
+                  : whiteIndex * whiteWidth;
+                return (
+                  <button
+                    key={index}
+                    className={`key ${black ? "black" : "white"}`}
+                    style={{
+                      left: `${left}%`,
+                      width: `${black ? whiteWidth * 0.62 : whiteWidth}%`,
+                    }}
+                    onPointerDown={(event) => {
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      onNoteOn(instrument.id, note);
+                    }}
+                    onPointerUp={() => onNoteOff(instrument.id, note)}
+                    onPointerLeave={() => onNoteOff(instrument.id, note)}
+                    title={`MIDI note ${note}`}
+                  >
+                    {!black && index % 12 === 0 ? `C${Math.floor(index / 12) + 3}` : ""}
+                  </button>
+                );
+              });
+            })()}
+          </div>
           </div>
         )}
 

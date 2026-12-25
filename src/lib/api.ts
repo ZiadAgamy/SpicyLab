@@ -36,6 +36,10 @@ export const setTempo = (bpm: number) => invoke<TransportState>("set_tempo", { b
 export const setTestTone = (on: boolean) => invoke<TransportState>("set_test_tone", { on });
 
 export const projectLoad = () => invoke<Project>("project_load");
+/** The dock tab named on the command line, for layout proofs. */
+export const launchTab = () => invoke<string | null>("launch_tab");
+/** True when the app was started with --about, for proofs. */
+export const launchAbout = () => invoke<boolean>("launch_about");
 export const projectOpen = (path: string) => invoke<Project>("project_open", { path });
 export const projectSave = (project: Project) => invoke<Project>("project_save", { project });
 export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });

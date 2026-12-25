@@ -39,6 +39,16 @@ There is a `test tone` toggle in the status bar. It is a diagnostic, not a
 feature: with an empty arrangement the master meter has no signal to show, so
 the engine can render a 440 Hz tone at -18 dBFS while the transport runs.
 
+## Licence
+
+SpicyLab is free to use and modify. If you distribute it, or a version you
+changed, it has to go out under the same licence. Selling it, or charging for
+it in any form, is not allowed.
+
+The full terms are in [LICENSE](LICENSE): the GNU GPL version 3 plus a no-sale
+restriction, called the SpicyLab Source-Available Licence 1.0. It is based on
+GPL-3.0 but it is not the GPL.
+
 ## Requirements
 
 - Rust stable

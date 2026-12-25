@@ -223,8 +223,8 @@ export default function Arrangement({
     window.addEventListener("pointerup", onPointerUp);
   };
 
-  const clipHeight = Math.max(20, laneHeight - 16);
-  const waveHeight = Math.max(8, clipHeight - 24);
+  const clipHeight = Math.max(24, laneHeight - 12);
+  const waveHeight = Math.max(10, clipHeight - 22);
 
   return (
     <section className="arrangement">

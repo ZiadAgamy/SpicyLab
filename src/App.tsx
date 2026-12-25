@@ -8,6 +8,7 @@ import TopBar from "./components/TopBar";
 import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
 import Toolbar from "./components/Toolbar";
+import About from "./components/About";
 import Mixer from "./components/Mixer";
 import Splash from "./components/Splash";
 import StatusBar from "./components/StatusBar";
@@ -43,6 +44,7 @@ export default function App() {
   const [transport, setTransport] = useState<TransportState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
@@ -506,6 +508,28 @@ export default function App() {
     }
   }, [importPath]);
 
+  // --about opens the licence panel on launch, for proofs
+  useEffect(() => {
+    api
+      .launchAbout()
+      .then((open) => {
+        if (open) setAboutOpen(true);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // --tab instrument: select an instrument track so the dock can open on it
+  useEffect(() => {
+    api
+      .launchTab()
+      .then((tab) => {
+        if (tab !== "instrument") return;
+        const first = projectRef.current?.tracks.find((track) => track.kind === "instrument");
+        if (first) setSelectedTrack(first.id);
+      })
+      .catch(() => undefined);
+  }, []);
+
   // a second launch with a .spicy file hands it to this window
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -584,8 +608,10 @@ export default function App() {
         onTempo={onTempo}
         onImport={importClick}
         onSave={saveNow}
+        onAbout={() => setAboutOpen(true)}
         busy={busy}
       />
+      <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <Toolbar
         pxPerBeat={pxPerBeat}
         setPxPerBeat={setPxPerBeat}

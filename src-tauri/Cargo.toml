@@ -1,8 +1,9 @@
 [package]
 name = "spicylab-app"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "SpicyLab desktop app"
+license = "SEE LICENSE IN LICENSE"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

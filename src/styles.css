@@ -104,8 +104,8 @@ input {
   flex: 0 0 96px;
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 0 24px;
+  gap: 18px;
+  padding: 0 20px;
   background: var(--panel);
   border-bottom: 2px solid var(--line);
   min-width: 0;
@@ -150,13 +150,13 @@ input {
 .top .lb2 {
   display: block;
   font-family: var(--cond);
-  font-weight: 500;
-  font-size: 10px;
-  letter-spacing: 0.2em;
+  font-weight: 600;
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
   color: var(--txt3);
   white-space: nowrap;
   text-transform: uppercase;
-  line-height: 1.1;
+  line-height: 1.45;
 }
 
 .top .counter {
@@ -282,7 +282,7 @@ input {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 90px;
+  min-width: 60px;
   flex: 1 1 auto;
   overflow: hidden;
 }
@@ -314,13 +314,15 @@ input {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 14px;
   flex: 0 0 auto;
+  min-width: 0;
 }
 .top .mst-block {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
 }
 .top .leds {
   display: flex;
@@ -657,7 +659,7 @@ input {
   position: relative;
   flex: 1 1 auto;
   display: grid;
-  grid-auto-rows: 64px;
+  grid-auto-rows: 68px;
   align-content: start;
   min-height: 0;
   overflow: hidden;
@@ -742,8 +744,8 @@ input {
 /* ---- clip ---- */
 .clip {
   position: absolute;
-  top: 8px;
-  bottom: 8px;
+  top: 6px;
+  bottom: 6px;
   background: var(--clip-bg);
   border: 1px solid var(--clip-edge);
   border-left: 3px solid var(--red);
@@ -762,7 +764,7 @@ input {
   border-left-color: var(--amber);
 }
 .chead {
-  height: 16px;
+  height: 15px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -810,8 +812,9 @@ input {
 
 /* ================= dock ================= */
 .dock {
-  flex: 0 0 272px;
+  flex: 0 1 272px;
   height: 272px;
+  min-height: 196px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -877,11 +880,13 @@ input {
 .mixer {
   display: flex;
   width: 100%;
+  height: 100%;
   min-height: 0;
 }
 .strip {
   flex: 1 1 0;
   min-width: 0;
+  max-width: 236px;
   display: flex;
   flex-direction: column;
   padding: 14px 16px 12px;
@@ -921,8 +926,8 @@ input {
 .sbody {
   display: flex;
   gap: 10px;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 84px;
+  height: 84px;
 }
 .scale {
   display: flex;
@@ -1004,13 +1009,13 @@ input {
   flex: 0 0 9px;
 }
 .ctrls {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 9px;
-  padding: 2px 0;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 9px 0 2px;
 }
 .ctl {
   display: flex;
@@ -1090,7 +1095,7 @@ input {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 8px;
+  margin-top: auto;
   padding-top: 6px;
   border-top: 1px solid var(--line2);
 }
@@ -1133,20 +1138,95 @@ input {
   color: #6f6a62;
 }
 
-/* ---- instrument keyboard ---- */
-.keyboard {
+/* ---- instrument tab: panel + keyboard ---- */
+.dbody-keys {
   display: flex;
-  align-items: stretch;
-  gap: 2px;
-  padding: 14px 20px;
   width: 100%;
-  overflow-x: auto;
+  min-height: 0;
+}
+.ipanel {
+  flex: 0 0 430px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: 8px 22px;
+  padding: 8px 18px 10px;
+  border-right: 1px solid var(--line2);
+  overflow-y: auto;
+}
+.ip-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ip-head {
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 9.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--txt3);
+}
+.ip-waves {
+  display: flex;
+  gap: 4px;
+}
+.tg.wide {
+  width: auto;
+  flex: 1 1 0;
+  padding: 0 6px;
+  font-size: 9.5px;
+}
+.ip-steps {
+  display: flex;
+  gap: 3px;
+}
+.tg.tiny-step {
+  width: 22px;
+  flex: 0 0 22px;
+  font-size: 9px;
+  letter-spacing: 0.02em;
+}
+.ip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 16px;
+}
+.ip-row .ip-k {
+  font-family: var(--cond);
+  font-weight: 500;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--txt3);
+  width: 44px;
+  flex: 0 0 44px;
+}
+.ip-row .ip-v {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--txt2);
+  width: 50px;
+  flex: 0 0 50px;
+  text-align: right;
+  white-space: nowrap;
+}
+.keyboard {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 10px 16px;
+  overflow: hidden;
 }
 .key {
-  flex: 1 1 0;
-  min-width: 22px;
-  background: var(--bone-dim);
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
   border: 1px solid var(--clip-edge);
+  background: var(--bone-dim);
   color: #1a1918;
   font-family: var(--mono);
   font-size: 9px;
@@ -1156,38 +1236,20 @@ input {
   padding-bottom: 6px;
 }
 .key.black {
-  background: #211f1d;
+  top: 14px;
+  bottom: auto;
+  height: 58%;
+  background: #171614;
   color: var(--txt3);
-  flex: 0 0 18px;
-  min-width: 18px;
+  z-index: 2;
+  padding-bottom: 4px;
 }
-.key:active {
+.key.white:active {
+  background: var(--bone);
+}
+.key.black:active {
   background: var(--red);
   color: #fff;
-}
-.keys-settings {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-left: 20px;
-}
-.keys-settings label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--cond);
-  font-size: 9px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--txt3);
-}
-.keys-settings select {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--txt);
-  background: #141312;
-  border: 1px solid var(--line2);
-  padding: 3px 5px;
 }
 
 /* ================= status bar ================= */
@@ -1441,8 +1503,12 @@ input {
     flex-basis: 236px;
     height: 236px;
   }
+  .top {
+    gap: 10px;
+    padding: 0 12px;
+  }
   .top .mst {
-    gap: 12px;
+    gap: 10px;
   }
   .top .mst-block .lb2 {
     display: none;
@@ -1454,8 +1520,9 @@ input {
     font-size: 0;
     gap: 0;
   }
-  .top .mst-block {
-    display: none;
+  .arr-toolbar {
+    padding: 0 10px;
+    gap: 4px;
   }
   .arr-toolbar .abtn {
     padding: 0 7px;
@@ -1463,7 +1530,8 @@ input {
     gap: 4px;
   }
   .arr-toolbar .zoom {
-    display: none;
+    min-width: 52px;
+    font-size: 9.5px;
   }
 }
 @media (max-width: 899px) {
@@ -1548,4 +1616,102 @@ input {
   .strip {
     min-width: 132px;
   }
+}
+
+/* ================= about / licences ================= */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 8, 7, 0.72);
+}
+.modal {
+  width: min(680px, 82vw);
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  height: 42px;
+  border-bottom: 1px solid var(--line2);
+}
+.modal-title {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--bone);
+}
+.modal-body {
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.modal-lead {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--bone);
+}
+.modal-text {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--txt2);
+  max-width: 62ch;
+}
+.modal-text code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--bone-dim);
+}
+.modal-heading {
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 9.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--txt3);
+  margin-top: 6px;
+}
+.modal-face {
+  border-top: 1px solid var(--line2);
+  padding-top: 8px;
+}
+.modal-face summary {
+  cursor: pointer;
+  font-family: var(--ui);
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--txt-name);
+}
+.modal-face summary span {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--txt3);
+  margin-left: 6px;
+}
+.modal-licence {
+  margin-top: 8px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px;
+  background: #141312;
+  border: 1px solid var(--line2);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--txt3);
+  white-space: pre-wrap;
+  user-select: text;
 }

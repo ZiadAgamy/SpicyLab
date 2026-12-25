@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { FloppyDisk, Play, Record, Stop, UploadSimple } from "@phosphor-icons/react";
+import { DotsThree, FloppyDisk, Play, Record, Stop, UploadSimple } from "@phosphor-icons/react";
 import pepper from "../assets/pepper.png";
 import { APP_VERSION } from "../lib/version";
 import type { TransportState } from "../lib/api";
@@ -16,6 +16,7 @@ type Props = {
   onTempo: (bpm: number) => void;
   onImport: () => void;
   onSave: () => void;
+  onAbout: () => void;
   busy: boolean;
 };
 
@@ -49,6 +50,7 @@ export default function TopBar({
   onTempo,
   onImport,
   onSave,
+  onAbout,
   busy,
 }: Props) {
   const [tempoText, setTempoText] = useState("120.0");
@@ -173,6 +175,9 @@ export default function TopBar({
         <button className="abtn acc" onClick={onSave} title="Save the project to its file">
           <FloppyDisk size={12} weight="regular" />
           <span>SAVE</span>
+        </button>
+        <button className="abtn" onClick={onAbout} title="About SpicyLab and its licences">
+          <DotsThree size={14} weight="regular" />
         </button>
       </div>
     </header>

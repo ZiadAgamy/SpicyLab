@@ -138,6 +138,20 @@ fn size_arg(args: &[String]) -> Option<(f64, f64)> {
     Some((width.parse().ok()?, height.parse().ok()?))
 }
 
+/// `--tab instrument`: open the dock on a given tab, for proofs.
+#[tauri::command]
+fn launch_tab() -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    let index = args.iter().position(|arg| arg == "--tab")?;
+    args.get(index + 1).cloned()
+}
+
+/// `--about`: open the About panel on launch, for proofs.
+#[tauri::command]
+fn launch_about() -> bool {
+    std::env::args().any(|arg| arg == "--about")
+}
+
 /// Window title carries the open project file name.
 fn project_title(path: &std::path::Path) -> String {
     let name = path
@@ -316,7 +330,9 @@ fn main() {
             mixer_state,
             note_on,
             note_off,
-            set_master_gain
+            set_master_gain,
+            launch_tab,
+            launch_about
         ])
         .run(tauri::generate_context!())
         .expect("error while running the SpicyLab window");
