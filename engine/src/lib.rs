@@ -711,6 +711,7 @@ impl EngineHandle {
         let path = self.project_path();
         if path.exists() {
             let mut project = read_project(&path)?;
+            project.name = name_from_path(&path);
             resolve_media(&mut project, &path);
             self.load_media(&project)?;
             self.rebuild_snapshot(&project);
