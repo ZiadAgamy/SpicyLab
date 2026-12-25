@@ -1,4 +1,11 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { TransportState } from "../lib/api";
 import type { Clip, Project, SnapMode, Track } from "../lib/types";
@@ -115,8 +122,11 @@ export default function Arrangement({
     return () => el.removeEventListener("wheel", onWheel);
   }, [pxPerBeat, onZoom]);
 
-  // keep the anchored bar under the pointer once the new scale is rendered
-  useEffect(() => {
+  // keep the anchored bar under the pointer once the new scale is rendered.
+  // Layout effect on purpose: the scroll width has to be the new one before
+  // scrollLeft is set, or the browser clamps it to the old, shorter content
+  // and the anchor drifts.
+  useLayoutEffect(() => {
     const el = scroller.current;
     const anchor = zoomAnchor.current;
     if (!el || !anchor) return;

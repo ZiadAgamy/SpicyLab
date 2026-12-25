@@ -905,7 +905,7 @@ export default function App() {
         flashNotice(
           `zoom check 1/2: ${before.px.toFixed(1)} px/beat, beat ${before.beat.toFixed(2)} under the pointer`
         );
-        for (let i = 1; i <= 3; i += 1) {
+        for (let i = 1; i <= 8; i += 1) {
           timers.push(
             window.setTimeout(() => {
               el.dispatchEvent(
@@ -925,7 +925,7 @@ export default function App() {
             flashNotice(
               `zoom check 2/2: ${after.px.toFixed(1)} px/beat, beat ${after.beat.toFixed(2)} under the pointer (was ${before.beat.toFixed(2)})`
             );
-          }, 3000 + 4 * 220)
+          }, 3000 + 9 * 220)
         );
         };
         // the splash covers the app for the first moment; wait for the
