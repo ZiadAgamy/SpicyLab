@@ -23,6 +23,13 @@ export type SynthSettings = {
   octave: number;
 };
 
+/** A sample played across the keyboard, pitched from its root note. */
+export type Sample = {
+  media_id: string;
+  /** The note the sample sounds at its own speed, 60 is C4. */
+  root_note: number;
+};
+
 export type Track = {
   id: string;
   name: string;
@@ -36,6 +43,8 @@ export type Track = {
   filter: FilterSettings;
   delay: DelaySettings;
   synth: SynthSettings;
+  /** Set on an instrument track that plays a sample instead of the oscillator. */
+  sample?: Sample | null;
 };
 
 /** One note in a MIDI clip. `start` and `length` are in beats. */
@@ -111,7 +120,8 @@ export function clipLengthBeats(clip: Clip, tempo: number): number {
 /** The step a click snaps to, in beats. Off means no snapping at all. */
 export function snapStep(mode: SnapMode): number {
   if (mode === "off") return 0;
-  return mode === "bar" ? 1 : 0.5;
+  // notes are written finer than clips: a bar of snap is one beat here
+  return mode === "bar" ? 1 : mode === "half" ? 0.25 : 0.5;
 }
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -130,11 +140,11 @@ export function projectEndBeat(project: Project): number {
   return project.clips.reduce((max, clip) => Math.max(max, clipEndBeat(clip, project.tempo)), 0);
 }
 
-export type SnapMode = "bar" | "beat" | "off";
+export type SnapMode = "bar" | "beat" | "half" | "off";
 
 export function snapBeat(value: number, mode: SnapMode): number {
   if (mode === "off") return Math.max(0, value);
-  const step = mode === "bar" ? BEATS_PER_BAR : 1;
+  const step = mode === "bar" ? BEATS_PER_BAR : mode === "half" ? 0.5 : 1;
   return Math.max(0, Math.round(value / step) * step);
 }
 

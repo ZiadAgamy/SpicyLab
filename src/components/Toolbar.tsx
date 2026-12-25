@@ -1,12 +1,13 @@
-import { Minus, Plus } from "@phosphor-icons/react";
+import { Magnet, Minus, Plus } from "@phosphor-icons/react";
 import type { SnapMode, TrackKind } from "../lib/types";
-import { STEP_WEIGHT } from "../lib/icons";
+import { STEP_WEIGHT, stateWeight } from "../lib/icons";
 
 type Props = {
   pxPerBeat: number;
   setPxPerBeat: (n: number) => void;
   snap: SnapMode;
-  setSnap: (mode: SnapMode) => void;
+  onToggleSnap: () => void;
+  onCycleSnap: () => void;
   selectedClip: string | null;
   canSplit: boolean;
   onAddTrack: (kind: TrackKind) => void;
@@ -24,7 +25,8 @@ export default function Toolbar({
   pxPerBeat,
   setPxPerBeat,
   snap,
-  setSnap,
+  onToggleSnap,
+  onCycleSnap,
   selectedClip,
   canSplit,
   onAddTrack,
@@ -73,9 +75,20 @@ export default function Toolbar({
       </button>
       <span className="grow" />
       <button
+        className={`abtn magnet${snap !== "off" ? " on" : ""}`}
+        onClick={onToggleSnap}
+        title={
+          snap === "off"
+            ? "Magnet off: clips and notes move freely"
+            : `Magnet on: snapping to the ${snap} grid`
+        }
+      >
+        <Magnet size={12} weight={stateWeight(snap !== "off")} />
+      </button>
+      <button
         className={`abtn${snap !== "off" ? " on" : ""}`}
-        onClick={() => setSnap(snap === "bar" ? "beat" : snap === "beat" ? "off" : "bar")}
-        title="Snap: click to cycle bar / beat / off"
+        onClick={onCycleSnap}
+        title="Snap grid: click to cycle bar / beat / half"
       >
         <span>SNAP</span>
         <span className="mono">{snap}</span>

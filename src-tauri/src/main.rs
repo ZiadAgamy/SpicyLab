@@ -319,6 +319,7 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
             filter: Default::default(),
             delay: Default::default(),
             synth: Default::default(),
+            sample: None,
         });
     }
     let track_id = project

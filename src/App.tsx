@@ -78,6 +78,8 @@ export default function App() {
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
   const [pxPerBeat, setPxPerBeat] = useState(16);
   const [snap, setSnap] = useState<SnapMode>("bar");
+  // the grid the magnet goes back to when it is switched on again
+  const [grid, setGrid] = useState<SnapMode>("bar");
   const [busy, setBusy] = useState(false);
   const [saveState, setSaveState] = useState("not saved yet");
   const [meters, setMeters] = useState<Record<string, number>>({});
@@ -1246,6 +1248,20 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [deleteClip, duplicateClip, onPlay, onStop, selectedClip, splitAtPlayhead, transport?.playing]);
 
+  /** The magnet: off means clips and notes move freely, on means the grid. */
+  const applySnap = useCallback((mode: SnapMode) => {
+    setSnap(mode);
+    if (mode !== "off") setGrid(mode);
+  }, []);
+  const toggleSnap = useCallback(() => {
+    applySnap(snap === "off" ? grid : "off");
+  }, [applySnap, grid, snap]);
+  const cycleSnap = useCallback(() => {
+    const order: SnapMode[] = ["bar", "beat", "half"];
+    const next = order[(Math.max(0, order.indexOf(grid)) + 1) % order.length];
+    applySnap(next);
+  }, [applySnap, grid]);
+
   const canSplit = (() => {
     const p = projectRef.current;
     if (!p || !selectedClip || transport === null) return false;
@@ -1324,7 +1340,8 @@ export default function App() {
         pxPerBeat={pxPerBeat}
         setPxPerBeat={setPxPerBeat}
         snap={snap}
-        setSnap={setSnap}
+        onToggleSnap={toggleSnap}
+        onCycleSnap={cycleSnap}
         selectedClip={selectedClip}
         canSplit={canSplit}
         onAddTrack={addTrack}
@@ -1378,6 +1395,7 @@ export default function App() {
         playheadBeat={transport?.beats ?? 0}
         pxPerBeat={pxPerBeat}
         snap={snap}
+        onToggleSnap={toggleSnap}
         onNotes={updateNotes}
         onSelectTrack={setSelectedTrack}
         onUpdateTrack={updateTrack}

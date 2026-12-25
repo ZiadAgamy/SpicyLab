@@ -88,6 +88,18 @@ impl Default for Delay {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Sample {
+    pub media_id: String,
+    /// The note the sample sounds at its own speed (60 is C4).
+    #[serde(default = "default_root")]
+    pub root_note: u8,
+}
+
+fn default_root() -> u8 {
+    60
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Synth {
     /// "sine", "saw" or "square"
     pub wave: String,
@@ -130,6 +142,9 @@ pub struct Track {
     pub filter: Filter,
     pub delay: Delay,
     pub synth: Synth,
+    /// Some when this instrument plays a sample instead of the oscillator.
+    #[serde(default)]
+    pub sample: Option<Sample>,
 }
 
 impl Default for Track {
@@ -147,6 +162,7 @@ impl Default for Track {
             filter: Filter::default(),
             delay: Delay::default(),
             synth: Synth::default(),
+            sample: None,
         }
     }
 }

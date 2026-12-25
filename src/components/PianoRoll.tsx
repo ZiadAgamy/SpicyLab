@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus } from "@phosphor-icons/react";
-import { STEP_WEIGHT } from "../lib/icons";
+import { Magnet, Minus, Plus } from "@phosphor-icons/react";
+import { STEP_WEIGHT, stateWeight } from "../lib/icons";
 import type { Clip, Note, SnapMode, Track } from "../lib/types";
 import { BEATS_PER_BAR, clipLengthBeats, newId, noteName, snapStep } from "../lib/types";
 
@@ -10,6 +10,7 @@ type Props = {
   tempo: number;
   pxPerBeat: number;
   snap: SnapMode;
+  onToggleSnap: () => void;
   /** Absolute playhead position, in project beats. */
   playheadBeat: number;
   onNotes: (notes: Note[]) => void;
@@ -41,6 +42,7 @@ export default function PianoRoll({
   track,
   tempo,
   snap,
+  onToggleSnap,
   playheadBeat,
   onNotes,
 }: Props) {
@@ -248,6 +250,17 @@ export default function PianoRoll({
           Click the grid to add a note · drag to move · drag the right edge to lengthen ·
           double-click or right-click a note to delete
         </span>
+        <button
+          className={`abtn magnet${snap !== "off" ? " on" : ""}`}
+          onClick={onToggleSnap}
+          title={
+            snap === "off"
+              ? "Magnet off: notes move freely"
+              : `Magnet on: notes snap to the ${snap} grid`
+          }
+        >
+          <Magnet size={11} weight={stateWeight(snap !== "off")} />
+        </button>
         <span className="proll-zoom">
           <button
             className="abtn"

@@ -133,6 +133,12 @@ struct SynthSettings {
     gain: f32,
 }
 
+/// A sample instrument: the audio to play, and the note it sounds at speed.
+struct SamplePlan {
+    media_id: String,
+    root: u8,
+}
+
 /// Everything one track needs for a block.
 struct TrackPlan {
     id: String,
@@ -141,6 +147,7 @@ struct TrackPlan {
     filter: Option<(f32, f32)>,
     delay: Option<(f32, f32, f32)>,
     synth: Option<SynthSettings>,
+    sample: Option<SamplePlan>,
     clips: Vec<PlayClip>,
     notes: Vec<PlayNote>,
 }
@@ -172,6 +179,8 @@ struct Voice {
     note: u8,
     freq: f32,
     phase: f32,
+    /// read position, in samples, when the track plays a sample
+    pos: f64,
     env: f32,
     vel: f32,
     stage: Stage,
@@ -184,6 +193,7 @@ impl Voice {
             note: 0,
             freq: 0.0,
             phase: 0.0,
+            pos: 0.0,
             env: 0.0,
             vel: 1.0,
             stage: Stage::Idle,
@@ -275,6 +285,7 @@ impl TrackDsp {
         voice.note = note;
         voice.freq = freq;
         voice.phase = 0.0;
+        voice.pos = 0.0;
         voice.env = 0.0;
         voice.vel = vel.clamp(0.0, 1.0);
         voice.stage = Stage::Attack;
@@ -1142,6 +1153,15 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         None
     };
 
+    let sample = if audible && track.kind == "instrument" {
+        track.sample.as_ref().map(|item| SamplePlan {
+            media_id: item.media_id.clone(),
+            root: item.root_note.min(127),
+        })
+    } else {
+        None
+    };
+
     TrackPlan {
         id: track.id.clone(),
         gain: if audible { track.gain.clamp(0.0, 2.0) } else { 0.0 },
@@ -1161,6 +1181,7 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
             None
         },
         synth,
+        sample,
         clips,
         notes,
     }
@@ -1446,6 +1467,21 @@ fn mix_tracks(
                 }
 
                 // 2. instrument voices
+                let sample_play = plan
+                    .sample
+                    .as_ref()
+                    .and_then(|item| {
+                        snapshot
+                            .media
+                            .get(&item.media_id)
+                            .map(|data| (data.clone(), item.root))
+                    });
+                let sample_rates: [f32; 128] = std::array::from_fn(|note| {
+                    match &sample_play {
+                        Some((_, root)) => 2f32.powf((note as f32 - *root as f32) / 12.0),
+                        None => 1.0,
+                    }
+                });
                 if let Some(synth) = &plan.synth {
                     let attack_step = 1.0 / (synth.attack * sr);
                     let decay_step = (1.0 - synth.sustain).max(0.0001) / (synth.decay * sr);
@@ -1484,20 +1520,38 @@ fn mix_tracks(
                                 }
                                 Stage::Idle => {}
                             }
-                            let wave = match synth.wave {
-                                1 => 2.0 * voice.phase - 1.0,
-                                2 => {
-                                    if voice.phase < 0.5 {
-                                        1.0
-                                    } else {
-                                        -1.0
-                                    }
+                            let wave = if let Some((data, _)) = &sample_play {
+                                let rate = sample_rates[(voice.note as usize).min(127)];
+                                voice.pos += rate as f64;
+                                let index = voice.pos as usize;
+                                if index + 1 >= data.len() {
+                                    voice.stage = Stage::Idle;
+                                    voice.gate = false;
+                                    0.0
+                                } else {
+                                    let frac = (voice.pos - index as f64) as f32;
+                                    let a = data[index];
+                                    let b = data[index + 1];
+                                    a + (b - a) * frac
                                 }
-                                _ => (voice.phase * TAU).sin(),
+                            } else {
+                                match synth.wave {
+                                    1 => 2.0 * voice.phase - 1.0,
+                                    2 => {
+                                        if voice.phase < 0.5 {
+                                            1.0
+                                        } else {
+                                            -1.0
+                                        }
+                                    }
+                                    _ => (voice.phase * TAU).sin(),
+                                }
                             };
-                            voice.phase += voice.freq / sr;
-                            if voice.phase >= 1.0 {
-                                voice.phase -= 1.0;
+                            if sample_play.is_none() {
+                                voice.phase += voice.freq / sr;
+                                if voice.phase >= 1.0 {
+                                    voice.phase -= 1.0;
+                                }
                             }
                             voice_sum += wave * voice.env * voice.vel;
                         }

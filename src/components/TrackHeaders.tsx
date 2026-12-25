@@ -51,7 +51,7 @@ export default function TrackHeaders({
               onTrackMenu(track.id, event.clientX, event.clientY);
             }}
           >
-            <i className="spine" style={{ background: trackColor(index) }} />
+            <i className="spine" style={{ background: track.color || trackColor(index) }} />
             <span className="idx num">{String(index + 1).padStart(2, "0")}</span>
             <input
               className="tname"
