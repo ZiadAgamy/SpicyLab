@@ -39,6 +39,8 @@ export const setTestTone = (on: boolean) => invoke<TransportState>("set_test_ton
 export const projectLoad = () => invoke<Project>("project_load");
 /** The dock tab named on the command line, for layout proofs. */
 export const launchTab = () => invoke<string | null>("launch_tab");
+/** True when the app was started with --history-demo, for proofs. */
+export const launchHistoryDemo = () => invoke<boolean>("launch_history_demo");
 /** True when the app was started with --about, for proofs. */
 export const launchAbout = () => invoke<boolean>("launch_about");
 export const projectOpen = (path: string) => invoke<Project>("project_open", { path });

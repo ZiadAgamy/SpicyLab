@@ -666,6 +666,65 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  // --history-demo: edit, undo, redo on a copy of the open project, then put
+  // the real project back. Nothing is saved; the point is to see the stack work.
+  useEffect(() => {
+    let cancelled = false;
+    const timers: number[] = [];
+    api
+      .launchHistoryDemo()
+      .then((enabled) => {
+        if (!enabled || cancelled) return;
+        const original = projectRef.current;
+        if (!original) return;
+        const demo = new History<Project>();
+        const edited: Project = {
+          ...original,
+          tracks: [
+            ...original.tracks,
+            makeTrack("audio", original.tracks.length),
+          ],
+        };
+        const show = (next: Project, text: string) => {
+          applyProject(next);
+          flashNotice(text);
+        };
+        demo.push(original, false, Date.now());
+        timers.push(
+          window.setTimeout(() => {
+            show(edited, `history check 1/3: edit, ${edited.tracks.length} tracks`);
+            syncHistory();
+          }, 1000)
+        );
+        timers.push(
+          window.setTimeout(() => {
+            const back = demo.undo(edited);
+            if (back) show(back, `history check 2/3: undo, ${back.tracks.length} tracks`);
+            syncHistory();
+          }, 6000)
+        );
+        timers.push(
+          window.setTimeout(() => {
+            const again = demo.redo(original);
+            if (again) show(again, `history check 3/3: redo, ${again.tracks.length} tracks`);
+            syncHistory();
+          }, 11000)
+        );
+        timers.push(
+          window.setTimeout(() => {
+            applyProject(original);
+            syncHistory();
+            flashNotice("history check done, project untouched");
+          }, 16000)
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [applyProject, flashNotice, syncHistory]);
+
   // --tab instrument: select an instrument track so the dock can open on it
   useEffect(() => {
     api

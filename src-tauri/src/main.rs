@@ -170,6 +170,13 @@ fn launch_tab() -> Option<String> {
     args.get(index + 1).cloned()
 }
 
+/// `--history-demo`: run an edit, an undo and a redo on a copy of the open
+/// project so the history can be checked without touching the real one.
+#[tauri::command]
+fn launch_history_demo() -> bool {
+    std::env::args().any(|arg| arg == "--history-demo")
+}
+
 /// `--about`: open the About panel on launch, for proofs.
 #[tauri::command]
 fn launch_about() -> bool {
@@ -360,7 +367,8 @@ fn main() {
             note_off,
             set_master_gain,
             launch_tab,
-            launch_about
+            launch_about,
+            launch_history_demo
         ])
         .run(tauri::generate_context!())
         .expect("error while running the SpicyLab window");
