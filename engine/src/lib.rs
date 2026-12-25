@@ -12,7 +12,7 @@ use cpal::{BufferSize, FromSample, SampleFormat, SizedSample, StreamConfig};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -275,6 +275,7 @@ struct Shared {
     meters: Mutex<HashMap<String, f32>>,
     master_peak: Mutex<f32>,
     notes: Mutex<Vec<NoteEvent>>,
+    project_path: Mutex<PathBuf>,
 }
 
 impl Shared {
@@ -302,6 +303,7 @@ impl Shared {
             meters: Mutex::new(HashMap::new()),
             master_peak: Mutex::new(0.0),
             notes: Mutex::new(Vec::new()),
+            project_path: Mutex::new(default_project_path()),
         }
     }
 }
@@ -423,6 +425,7 @@ impl Engine {
             meters: Mutex::new(HashMap::new()),
             master_peak: Mutex::new(0.0),
             notes: Mutex::new(Vec::new()),
+            project_path: Mutex::new(default_project_path()),
         });
 
         let stream = match make_stream(&device, format, &config, &shared) {
@@ -638,26 +641,57 @@ impl EngineHandle {
         }
     }
 
+    pub fn project_path(&self) -> PathBuf {
+        self.shared.project_path.lock().unwrap().clone()
+    }
+
     pub fn set_project(&self, project: Project) -> Result<Project, String> {
         let mut project = project;
+        project.schema = project::SCHEMA;
         project.tempo = project.tempo.clamp(20.0, 300.0);
         self.load_media(&project)?;
         self.rebuild_snapshot(&project);
         self.set_tempo(project.tempo);
         self.set_master_gain(project.master_gain);
-        save_project(&project)?;
-        Ok(project)
+        let path = self.project_path();
+        let stored = self.save_to(&mut project, &path)?;
+        Ok(stored)
     }
 
-    pub fn load_project(&self) -> Result<Project, String> {
-        let path = project::project_dir().join("project.json");
-        let project = if path.exists() {
-            let raw = std::fs::read_to_string(&path)
-                .map_err(|e| format!("cannot read the project file: {e}"))?;
-            serde_json::from_str::<Project>(&raw).unwrap_or_default()
-        } else {
-            Project::default()
-        };
+    /// Write the project to `path`, storing media relative to it and hashing
+    /// every sample. Returns the project as it was written.
+    fn save_to(&self, project: &mut Project, path: &Path) -> Result<Project, String> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        }
+        let base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        for asset in project.media.iter_mut() {
+            let absolute = PathBuf::from(&asset.path);
+            if let Ok(relative) = absolute.strip_prefix(&base) {
+                asset.relative_path = relative.display().to_string();
+            } else if asset.relative_path.is_empty() {
+                asset.relative_path = absolute.display().to_string();
+            }
+            if absolute.exists() {
+                if let Ok(hash) = project::file_sha256(&absolute) {
+                    asset.sha256 = hash;
+                }
+                if let Ok(meta) = std::fs::metadata(&absolute) {
+                    asset.byte_size = meta.len();
+                }
+            }
+        }
+        let json = serde_json::to_string_pretty(project).map_err(|e| e.to_string())?;
+        std::fs::write(path, json).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
+        Ok(project.clone())
+    }
+
+    pub fn open_project(&self, path: &str) -> Result<Project, String> {
+        let path = PathBuf::from(path);
+        let mut project = read_project(&path)?;
+        *self.shared.project_path.lock().unwrap() = path.clone();
+        resolve_media(&mut project, &path);
         self.load_media(&project)?;
         self.rebuild_snapshot(&project);
         self.set_tempo(project.tempo);
@@ -665,6 +699,41 @@ impl EngineHandle {
         Ok(project)
     }
 
+    pub fn save_as(&self, path: &str, mut project: Project) -> Result<Project, String> {
+        let path = PathBuf::from(path);
+        *self.shared.project_path.lock().unwrap() = path.clone();
+        self.save_to(&mut project, &path)
+    }
+
+    pub fn load_project(&self) -> Result<Project, String> {
+        let path = self.project_path();
+        if path.exists() {
+            let mut project = read_project(&path)?;
+            resolve_media(&mut project, &path);
+            self.load_media(&project)?;
+            self.rebuild_snapshot(&project);
+            self.set_tempo(project.tempo);
+            self.set_master_gain(project.master_gain);
+            return Ok(project);
+        }
+
+        // First run on the new format: migrate the old ~/.spicylab project once.
+        if let Some(migrated) = migrate_legacy(&path)? {
+            self.load_media(&migrated)?;
+            self.rebuild_snapshot(&migrated);
+            self.set_tempo(migrated.tempo);
+            self.set_master_gain(migrated.master_gain);
+            return Ok(migrated);
+        }
+
+        let project = Project::default();
+        self.rebuild_snapshot(&project);
+        self.save_to(&mut project.clone(), &path)?;
+        Ok(project)
+    }
+
+    /// Decode a file into the project's media folder and return its asset.
+    /// The stored copy is hashed so a changed sample can be flagged later.
     pub fn import_audio(&self, path: &str) -> Result<project::MediaAsset, String> {
         let source = PathBuf::from(path);
         if !source.exists() {
@@ -677,7 +746,11 @@ impl EngineHandle {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "audio".to_string());
         let id = format!("media-{}", now_ms());
-        let stored = project::media_dir().join(format!("{id}.wav"));
+        let project_path = self.project_path();
+        let media_dir = media_dir_for(&project_path);
+        std::fs::create_dir_all(&media_dir)
+            .map_err(|e| format!("cannot create {}: {e}", media_dir.display()))?;
+        let stored = media_dir.join(format!("{id}.wav"));
         project::write_wav_f32(&stored, rate, &decoded.samples)?;
 
         self.shared
@@ -686,10 +759,20 @@ impl EngineHandle {
             .unwrap()
             .insert(id.clone(), Arc::new(decoded.samples));
 
+        let base = project_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let relative_path = stored
+            .strip_prefix(&base)
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| stored.display().to_string());
         Ok(project::MediaAsset {
             id,
             name,
             path: stored.display().to_string(),
+            relative_path,
+            sha256: project::file_sha256(&stored).unwrap_or_default(),
+            byte_size: std::fs::metadata(&stored).map(|m| m.len()).unwrap_or(0),
+            missing: false,
+            changed: false,
             source_rate: rate,
             duration_sec: decoded.duration_sec,
             peaks: decoded.peaks,
@@ -793,6 +876,98 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         synth,
         clips,
     }
+}
+
+/// ~/SpicyLab/Untitled.spicy
+pub fn default_project_path() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join("SpicyLab").join("Untitled.spicy")
+}
+
+/// Media for a project lives next to it: <dir>/<stem>.media/
+pub fn media_dir_for(project_path: &Path) -> PathBuf {
+    let stem = project_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Untitled".to_string());
+    let dir = project_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    dir.join(format!("{stem}.media"))
+}
+
+fn read_project(path: &Path) -> Result<Project, String> {
+    let raw = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    serde_json::from_str::<Project>(&raw)
+        .map_err(|e| format!("{} is not a SpicyLab project: {e}", path.display()))
+}
+
+/// Turn the stored relative paths into absolute ones and check every sample
+/// against its hash. Missing or changed files are flagged, never dropped.
+fn resolve_media(project: &mut Project, project_path: &Path) {
+    let base = project_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    for asset in project.media.iter_mut() {
+        let absolute = if asset.relative_path.is_empty() {
+            PathBuf::from(&asset.path)
+        } else {
+            base.join(&asset.relative_path)
+        };
+        asset.path = absolute.display().to_string();
+        if !absolute.exists() {
+            asset.missing = true;
+            continue;
+        }
+        asset.missing = false;
+        if !asset.sha256.is_empty() {
+            match project::file_sha256(&absolute) {
+                Ok(hash) => asset.changed = hash != asset.sha256,
+                Err(_) => asset.changed = false,
+            }
+        }
+    }
+}
+
+/// Move the old ~/.spicylab project (absolute media paths) into the new file.
+fn migrate_legacy(target: &Path) -> Result<Option<Project>, String> {
+    let legacy = project::project_dir().join("project.json");
+    if !legacy.exists() {
+        return Ok(None);
+    }
+    let mut project = read_project(&legacy)?;
+    let media_dir = media_dir_for(target);
+    std::fs::create_dir_all(&media_dir)
+        .map_err(|e| format!("cannot create {}: {e}", media_dir.display()))?;
+    let base = target.parent().unwrap_or(Path::new(".")).to_path_buf();
+
+    for asset in project.media.iter_mut() {
+        let source = PathBuf::from(&asset.path);
+        if source.exists() {
+            let file_name = source
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| format!("{}.wav", asset.id));
+            let destination = media_dir.join(&file_name);
+            if !destination.exists() {
+                let _ = std::fs::copy(&source, &destination);
+            }
+            asset.path = destination.display().to_string();
+            asset.relative_path = destination
+                .strip_prefix(&base)
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            asset.sha256 = project::file_sha256(&destination).unwrap_or_default();
+            asset.byte_size = std::fs::metadata(&destination).map(|m| m.len()).unwrap_or(0);
+        } else {
+            asset.missing = true;
+        }
+    }
+    project.schema = project::SCHEMA;
+
+    if let Some(dir) = target.parent() {
+        std::fs::create_dir_all(dir).ok();
+    }
+    let json = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
+    std::fs::write(target, json).map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+    Ok(Some(project))
 }
 
 fn now_ms() -> u128 {

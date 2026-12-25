@@ -3,7 +3,7 @@
 
 use spicylab_engine::project::{Clip, MediaAsset, Project, Track};
 use spicylab_engine::{EngineHandle, EngineStatus, MixerState, TransportState};
-use tauri::State;
+use tauri::{Emitter, Manager, State};
 
 struct AppState {
     engine: Option<EngineHandle>,
@@ -94,6 +94,21 @@ fn project_load(state: State<'_, AppState>) -> Result<Project, String> {
 }
 
 #[tauri::command]
+fn project_path(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(state.engine()?.project_path().display().to_string())
+}
+
+#[tauri::command]
+fn project_open(path: String, state: State<'_, AppState>) -> Result<Project, String> {
+    state.engine()?.open_project(&path)
+}
+
+#[tauri::command]
+fn project_save_as(path: String, project: Project, state: State<'_, AppState>) -> Result<Project, String> {
+    state.engine()?.save_as(&path, project)
+}
+
+#[tauri::command]
 fn project_save(project: Project, state: State<'_, AppState>) -> Result<Project, String> {
     state.engine()?.set_project(project)
 }
@@ -113,6 +128,32 @@ fn pick_audio_file() -> Result<Option<String>, String> {
         )
         .pick_file();
     Ok(picked.map(|path| path.display().to_string()))
+}
+
+/// Window title carries the open project file name.
+fn project_title(path: &std::path::Path) -> String {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Untitled.spicy".to_string());
+    format!("SpicyLab - {name}")
+}
+
+fn apply_title(app: &tauri::AppHandle, path: &std::path::Path) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_title(&project_title(path));
+    }
+}
+
+/// The project path from argv: `--open <file>` or a bare `.spicy` argument.
+fn project_arg(args: &[String]) -> Option<String> {
+    if let Some(index) = args.iter().position(|arg| arg == "--open") {
+        return args.get(index + 1).cloned();
+    }
+    args.iter()
+        .skip(1)
+        .find(|arg| arg.to_lowercase().ends_with(".spicy"))
+        .cloned()
 }
 
 /// `--import <file>`: import a file on startup, so a headless demo does not
@@ -176,6 +217,7 @@ fn main() {
         .position(|a| a == "--import")
         .and_then(|i| args.get(i + 1))
         .cloned();
+    let open_path = project_arg(&args);
 
     let state = match spicylab_engine::start() {
         Ok(engine) => {
@@ -188,6 +230,16 @@ fn main() {
                 status.period_frames,
                 status.paced_by
             );
+            if let Some(path) = &open_path {
+                match engine.open_project(path) {
+                    Ok(project) => println!(
+                        "spicylab: opened {} ({} tracks)",
+                        path,
+                        project.tracks.len()
+                    ),
+                    Err(error) => eprintln!("spicylab: cannot open {path}: {error}"),
+                }
+            }
             if let Some(path) = &import_path {
                 import_from_args(&engine, path);
             }
@@ -206,7 +258,31 @@ fn main() {
     };
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // A second launch (double-clicking a .spicy file) forwards its path
+            // to this instance instead of starting another copy.
+            if let Some(path) = project_arg(&argv) {
+                let engine = app.state::<AppState>();
+                if let Ok(engine) = engine.engine() {
+                    match engine.open_project(&path) {
+                        Ok(_) => {
+                            apply_title(app, std::path::Path::new(&path));
+                            let _ = app.emit("spicylab://project-opened", path);
+                        }
+                        Err(error) => eprintln!("spicylab: cannot open {path}: {error}"),
+                    }
+                }
+            }
+        }))
         .manage(state)
+        .setup(|app| {
+            let path = match app.state::<AppState>().engine() {
+                Ok(engine) => engine.project_path(),
+                Err(_) => spicylab_engine::default_project_path(),
+            };
+            apply_title(app.handle(), &path);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             engine_status,
             transport_state,
@@ -217,6 +293,9 @@ fn main() {
             set_test_tone,
             project_load,
             project_save,
+            project_path,
+            project_open,
+            project_save_as,
             import_audio,
             pick_audio_file,
             mixer_state,

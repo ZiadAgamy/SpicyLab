@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listen } from "@tauri-apps/api/event";
 import * as api from "./lib/api";
 import type { EngineStatus, TransportState } from "./lib/api";
 import type { Clip, Project, SnapMode, Track, TrackKind } from "./lib/types";
@@ -420,6 +421,30 @@ export default function App() {
       setError(String(e));
     }
   }, [importPath]);
+
+  // a second launch with a .spicy file hands it to this window
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    listen<string>("spicylab://project-opened", () => {
+      api
+        .projectLoad()
+        .then((loaded) => {
+          applyProject(loaded);
+          setSaveState("saved");
+        })
+        .catch((e) => setError(String(e)));
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [applyProject]);
 
   // files dropped on the window are imported at the playhead
   useEffect(() => {

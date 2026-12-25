@@ -4,21 +4,51 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const PEAK_BUCKETS: usize = 2048;
+/// Project file schema. 1 = the first on-disk format, 2 = relative media paths
+/// plus a hash per sample.
+pub const SCHEMA: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaAsset {
     pub id: String,
     pub name: String,
-    /// The copy the project owns, decoded to mono f32 at the engine rate.
+    /// Absolute path while the project is open; not what is stored on disk.
+    #[serde(default)]
     pub path: String,
+    /// Path stored in the project file, relative to the project itself.
+    #[serde(default)]
+    pub relative_path: String,
+    /// sha256 of the stored file, so a changed or missing sample is caught.
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub byte_size: u64,
     pub source_rate: u32,
     pub duration_sec: f64,
     /// [min, max] pairs for the waveform drawing.
     pub peaks: Vec<[f32; 2]>,
+    /// Set on load when the file is gone or no longer matches its hash.
+    #[serde(default)]
+    pub missing: bool,
+    #[serde(default)]
+    pub changed: bool,
 }
 
 fn default_gain() -> f32 {
     1.0
+}
+
+fn default_schema() -> u32 {
+    1
+}
+
+/// sha256 of a file, hex encoded.
+pub fn file_sha256(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,6 +168,8 @@ pub struct Clip {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default = "default_schema")]
+    pub schema: u32,
     pub name: String,
     pub tempo: f64,
     pub tracks: Vec<Track>,
@@ -150,6 +182,7 @@ pub struct Project {
 impl Default for Project {
     fn default() -> Self {
         Self {
+            schema: SCHEMA,
             name: "Untitled project".to_string(),
             tempo: 120.0,
             tracks: Vec::new(),
