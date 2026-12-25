@@ -26,6 +26,8 @@ import Arrangement from "./components/Arrangement";
 import Toolbar from "./components/Toolbar";
 import About from "./components/About";
 import Export from "./components/Export";
+import ContextMenu from "./components/ContextMenu";
+import type { MenuItem } from "./components/ContextMenu";
 import Mixer from "./components/Mixer";
 import type { DockTab } from "./components/Mixer";
 import Splash from "./components/Splash";
@@ -72,6 +74,7 @@ export default function App() {
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
   const [dockTab, setDockTab] = useState<DockTab>("mixer");
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
   const [pxPerBeat, setPxPerBeat] = useState(16);
   const [snap, setSnap] = useState<SnapMode>("bar");
@@ -802,6 +805,57 @@ export default function App() {
     setSelectedClip(right.id);
   }, [mutate, selectedClip, transport?.beats]);
 
+  /** Right-click a clip: the things you do to a clip, on the clip you pointed at. */
+  const openClipMenu = useCallback(
+    (clipId: string, trackId: string, x: number, y: number) => {
+      setSelectedClip(clipId);
+      setSelectedTrack(trackId);
+      const current = projectRef.current;
+      const clip = current?.clips.find((item) => item.id === clipId);
+      const at = transport?.beats ?? 0;
+      const splittable =
+        !!current &&
+        !!clip &&
+        at - clip.start_beat > 0.05 &&
+        at - clip.start_beat < clipLengthBeats(clip, current.tempo) - 0.05;
+      setMenu({
+        x,
+        y,
+        items: [
+          { label: "Duplicate", onSelect: duplicateClip },
+          { label: "Copy", onSelect: copyClip },
+          {
+            label: "Split at the playhead",
+            onSelect: splitAtPlayhead,
+            disabled: !splittable,
+          },
+          { label: "Delete", onSelect: deleteClip, danger: true },
+        ],
+      });
+    },
+    [copyClip, deleteClip, duplicateClip, splitAtPlayhead, transport?.beats]
+  );
+
+  /** Right-click a track row: mute, solo, colour, order, delete. */
+  const openTrackMenu = useCallback(
+    (trackId: string, x: number, y: number) => {
+      setSelectedTrack(trackId);
+      setMenu({
+        x,
+        y,
+        items: [
+          { label: "Mute", onSelect: () => toggleMute(trackId) },
+          { label: "Solo", onSelect: () => toggleSolo(trackId) },
+          { label: "Change colour", onSelect: () => cycleColor(trackId) },
+          { label: "Move up", onSelect: () => moveTrack(trackId, -1) },
+          { label: "Move down", onSelect: () => moveTrack(trackId, 1) },
+          { label: "Delete track", onSelect: () => deleteTrack(trackId), danger: true },
+        ],
+      });
+    },
+    [cycleColor, deleteTrack, moveTrack, toggleMute, toggleSolo]
+  );
+
   const importPath = useCallback(
     async (path: string, atBeat?: number) => {
       setBusy(true);
@@ -1251,6 +1305,14 @@ export default function App() {
         onAbout={() => setAboutOpen(true)}
         busy={busy}
       />
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={menu.items}
+          onClose={() => setMenu(null)}
+        />
+      )}
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <Export
         open={exportOpen}
@@ -1284,6 +1346,7 @@ export default function App() {
           armed={armed}
           onArm={(id) => setArmed((current) => (current === id ? null : id))}
           onAdd={addTrack}
+          onTrackMenu={openTrackMenu}
         />
         <Arrangement
           project={project}
@@ -1300,6 +1363,7 @@ export default function App() {
           onTrimClip={trimClip}
           onDropFiles={dropFiles}
           onCreateMidi={createMidiClip}
+          onClipMenu={openClipMenu}
         />
       </main>
       <Mixer

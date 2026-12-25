@@ -16,6 +16,7 @@ type Props = {
   armed: string | null;
   onArm: (id: string) => void;
   onAdd: (kind: TrackKind) => void;
+  onTrackMenu: (trackId: string, x: number, y: number) => void;
 };
 
 export default function TrackHeaders({
@@ -29,6 +30,7 @@ export default function TrackHeaders({
   onMove,
   armed,
   onArm,
+  onTrackMenu,
 }: Props) {
   return (
     <aside className="tracks">
@@ -43,6 +45,11 @@ export default function TrackHeaders({
             key={track.id}
             className={`trow${selectedTrack === track.id ? " sel" : ""}`}
             onPointerDown={() => onSelect(track.id)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onSelect(track.id);
+              onTrackMenu(track.id, event.clientX, event.clientY);
+            }}
           >
             <i className="spine" style={{ background: trackColor(index) }} />
             <span className="idx num">{String(index + 1).padStart(2, "0")}</span>

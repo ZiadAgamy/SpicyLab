@@ -39,6 +39,7 @@ type Props = {
   ) => void;
   onDropFiles: (paths: string[], trackId: string | null, beat: number) => void;
   onCreateMidi: (trackId: string, beat: number) => void;
+  onClipMenu: (clipId: string, trackId: string, x: number, y: number) => void;
   onZoom: (pxPerBeat: number) => void;
 };
 
@@ -114,6 +115,7 @@ export default function Arrangement({
   onTrimClip,
   onDropFiles,
   onCreateMidi,
+  onClipMenu,
   onZoom,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -416,6 +418,11 @@ export default function Arrangement({
                         }`}
                         style={{ left: start * pxPerBeat, width, height: clipHeight }}
                         onPointerDown={(event) => beginDrag(event, clip, track)}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onClipMenu(clip.id, track.id, event.clientX, event.clientY);
+                        }}
                         title={`${clip.name} - drag to move, edges to trim`}
                       >
                         <div className="chead">
