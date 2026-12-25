@@ -85,6 +85,11 @@ export type RecordedTake = {
 
 /** The capture device, or null when the machine has none. */
 export const inputInfo = () => invoke<InputInfo | null>("input_info");
+/** Every capture device the machine offers, by name. */
+export const listInputDevices = () => invoke<string[]>("list_input_devices");
+/** Switch the capture device. null means the system default. */
+export const setInputDevice = (name: string | null) =>
+  invoke<InputInfo | null>("set_input_device", { name });
 export const recordStart = (trackId: string) => invoke<void>("record_start", { trackId });
 export const recordStop = () => invoke<RecordedTake>("record_stop");
 export const noteOn = (trackId: string, note: number) =>

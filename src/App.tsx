@@ -25,6 +25,7 @@ import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
 import Toolbar from "./components/Toolbar";
 import About from "./components/About";
+import Settings from "./components/Settings";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
 import ContextMenu from "./components/ContextMenu";
@@ -71,6 +72,7 @@ export default function App() {
   >(null);
   const onRecordRef = useRef<(() => void) | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
@@ -1362,7 +1364,7 @@ export default function App() {
       items: [
         { label: "Audio device", disabled: true, hint: "Not built yet: device picker in settings" },
         { label: "Buffer size", disabled: true, hint: "Not built yet: settings panel" },
-        { label: "Mic input", disabled: true, hint: "Next on the list: the mic picker" },
+        { label: "Mic input", onSelect: () => setSettingsOpen(true) },
         { label: "Metronome", onSelect: () => void setMetronome(!(transport?.metronome ?? false)) },
         { label: "Tempo", disabled: true, hint: "Set it from the counter in the top bar" },
       ],
@@ -1435,6 +1437,7 @@ export default function App() {
         />
       )}
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <Export
         open={exportOpen}
         busy={busy}

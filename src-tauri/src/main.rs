@@ -87,6 +87,24 @@ fn input_info(state: State<'_, AppState>) -> Result<Option<InputInfo>, String> {
 }
 
 #[tauri::command]
+fn list_input_devices() -> Result<Vec<String>, String> {
+    Ok(spicylab_engine::list_input_devices())
+}
+
+#[tauri::command]
+fn set_input_device(
+    name: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Option<InputInfo>, String> {
+    let engine = state.engine()?;
+    engine.set_input_device(name)?;
+    // The capture thread reopens the device off this thread; give it a moment
+    // so the answer describes the device that is actually open now.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    Ok(engine.input_info())
+}
+
+#[tauri::command]
 fn record_start(track_id: String, state: State<'_, AppState>) -> Result<(), String> {
     state.engine()?.record_start(&track_id)
 }
@@ -559,6 +577,8 @@ fn main() {
             export_audio,
             mixer_state,
             input_info,
+            list_input_devices,
+            set_input_device,
             record_start,
             record_stop,
             note_on,

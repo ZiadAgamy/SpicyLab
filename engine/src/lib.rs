@@ -354,6 +354,9 @@ struct Shared {
     input_name: Mutex<Option<String>>,
     input_channels: AtomicU32,
     input_rate: AtomicU32,
+    /// Channel to the thread that owns the capture stream: sending a device
+    /// name (or None for the system default) makes it reopen.
+    input_tx: Mutex<Option<std::sync::mpsc::Sender<Option<String>>>>,
 }
 
 impl Shared {
@@ -390,6 +393,7 @@ impl Shared {
             input_name: Mutex::new(None),
             input_channels: AtomicU32::new(0),
             input_rate: AtomicU32::new(0),
+            input_tx: Mutex::new(None),
         }
     }
 }
@@ -397,7 +401,6 @@ impl Shared {
 pub struct Engine {
     shared: Arc<Shared>,
     _stream: Option<cpal::Stream>,
-    _input: Option<cpal::Stream>,
     status: EngineStatus,
 }
 
@@ -467,7 +470,6 @@ impl Engine {
         Self {
             shared,
             _stream: None,
-            _input: None,
             status,
         }
     }
@@ -522,6 +524,7 @@ impl Engine {
             input_name: Mutex::new(None),
             input_channels: AtomicU32::new(0),
             input_rate: AtomicU32::new(0),
+            input_tx: Mutex::new(None),
         });
 
         let stream = match make_stream(&device, format, &config, &shared) {
@@ -549,27 +552,19 @@ impl Engine {
 
         // Capture device for recording. A machine without one is not an error:
         // the app runs and the record control says why it cannot arm.
-        let input = match open_input(&shared) {
-            Ok((stream, name, channels, rate)) => {
-                *shared.input_name.lock().unwrap() = Some(name.clone());
-                shared.input_channels.store(channels as u32, Ordering::Relaxed);
-                shared.input_rate.store(rate, Ordering::Relaxed);
-                match stream.play() {
-                    Ok(()) => {
-                        eprintln!("spicylab: capture device {name} at {rate} Hz, {channels} ch");
-                        Some(stream)
-                    }
-                    Err(error) => {
-                        eprintln!("spicylab: capture device {name} would not start: {error}");
-                        None
-                    }
-                }
-            }
-            Err(error) => {
-                eprintln!("spicylab: no capture device: {error}");
-                None
-            }
-        };
+        //
+        // The stream itself lives on its own thread: the platform's stream type
+        // cannot cross threads, so the handle only sends a device name and that
+        // thread reopens the device.
+        let (input_tx, input_rx) = std::sync::mpsc::channel::<Option<String>>();
+        *shared.input_tx.lock().unwrap() = Some(input_tx);
+        {
+            let shared = shared.clone();
+            std::thread::Builder::new()
+                .name("spicylab-input".to_string())
+                .spawn(move || input_thread(shared, input_rx))
+                .map_err(|e| format!("could not start the capture thread: {e}"))?;
+        }
 
         let measured_period = shared.period_frames.load(Ordering::Relaxed);
         let status = EngineStatus {
@@ -595,7 +590,6 @@ impl Engine {
         Ok(Self {
             shared,
             _stream: Some(stream),
-            _input: input,
             status,
         })
     }
@@ -746,6 +740,20 @@ impl EngineHandle {
             channels: self.shared.input_channels.load(Ordering::Relaxed),
             sample_rate: self.shared.input_rate.load(Ordering::Relaxed),
         })
+    }
+
+    /// Switch the capture device. None means the system default.
+    pub fn set_input_device(&self, name: Option<String>) -> Result<(), String> {
+        let sender = self
+            .shared
+            .input_tx
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| "the capture thread is not running".to_string())?;
+        sender
+            .send(name)
+            .map_err(|_| "the capture thread has stopped".to_string())
     }
 
     /// Arm and start recording onto a track. The transport starts too.
@@ -1318,16 +1326,70 @@ fn make_stream(
     built.map_err(|e| format!("could not build output stream: {e}"))
 }
 
-/// Open the default capture device. Recording is paced by the output clock, so
-/// whatever the input device offers is taken as it comes and the take is
-/// written at the rate the device actually runs at.
+/// The capture devices this machine offers, for the input picker.
+pub fn list_input_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    let mut names: Vec<String> = host
+        .input_devices()
+        .map(|list| list.filter_map(|device| device.name().ok()).collect())
+        .unwrap_or_default();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Own the capture stream for the life of the engine and reopen it whenever the
+/// handle asks for another device.
+fn input_thread(shared: Arc<Shared>, requests: std::sync::mpsc::Receiver<Option<String>>) {
+    let mut stream = open_and_play(&shared, None);
+    while let Ok(wanted) = requests.recv() {
+        drop(stream.take());
+        *shared.input_name.lock().unwrap() = None;
+        shared.input_channels.store(0, Ordering::Relaxed);
+        shared.input_rate.store(0, Ordering::Relaxed);
+        stream = open_and_play(&shared, wanted.as_deref());
+    }
+}
+
+fn open_and_play(shared: &Arc<Shared>, wanted: Option<&str>) -> Option<cpal::Stream> {
+    let (stream, name, channels, rate) = match open_input(shared, wanted) {
+        Ok(opened) => opened,
+        Err(error) => {
+            eprintln!("spicylab: no capture device: {error}");
+            return None;
+        }
+    };
+    if let Err(error) = stream.play() {
+        eprintln!("spicylab: capture device {name} would not start: {error}");
+        return None;
+    }
+    eprintln!("spicylab: capture device {name} at {rate} Hz, {channels} ch");
+    *shared.input_name.lock().unwrap() = Some(name);
+    shared.input_channels.store(channels as u32, Ordering::Relaxed);
+    shared.input_rate.store(rate, Ordering::Relaxed);
+    Some(stream)
+}
+
+/// Open a capture device by name, or the system default. Recording is paced by
+/// the output clock, so whatever the input device offers is taken as it comes
+/// and the take is written at the rate the device actually runs at.
 fn open_input(
     shared: &Arc<Shared>,
+    wanted: Option<&str>,
 ) -> Result<(cpal::Stream, String, u16, u32), String> {
     let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or_else(|| "no default input device".to_string())?;
+    let device = match wanted {
+        Some(name) => host
+            .input_devices()
+            .ok()
+            .and_then(|mut list| {
+                list.find(|device| device.name().map(|n| n == name).unwrap_or(false))
+            })
+            .ok_or_else(|| format!("capture device '{name}' is not available"))?,
+        None => host
+            .default_input_device()
+            .ok_or_else(|| "no default input device".to_string())?,
+    };
     let name = device.name().unwrap_or_else(|_| "<unnamed>".into());
     let supported = device
         .default_input_config()
