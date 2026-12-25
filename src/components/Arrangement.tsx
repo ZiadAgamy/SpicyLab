@@ -62,18 +62,37 @@ export default function Arrangement({
     duration: number;
   } | null>(null);
   const [laneHeight, setLaneHeight] = useState(67);
+  const [viewWidth, setViewWidth] = useState(0);
 
   const tempo = project.tempo;
   const secPerBeat = 60 / tempo;
   const barWidth = BEATS_PER_BAR * pxPerBeat;
+  // The grid never stops before the right edge of the view: past the last clip
+  // the timeline still reads as a timeline, and the playhead can go there.
+  const projectBeats =
+    Math.ceil((projectEndBeat(project) + 8) / BEATS_PER_BAR) * BEATS_PER_BAR;
+  const visibleBeats = viewWidth > 0 ? viewWidth / pxPerBeat : 0;
+  const playheadBeat = transport?.beats ?? 0;
   const endBeat = Math.max(
     16,
-    Math.ceil((projectEndBeat(project) + 8) / BEATS_PER_BAR) * BEATS_PER_BAR
+    projectBeats,
+    Math.ceil((visibleBeats + 2) / BEATS_PER_BAR) * BEATS_PER_BAR,
+    Math.ceil((playheadBeat + 8) / BEATS_PER_BAR) * BEATS_PER_BAR
   );
   const bars = Math.ceil(endBeat / BEATS_PER_BAR);
   const contentWidth = endBeat * pxPerBeat;
-  const playheadBeat = transport?.beats ?? 0;
   const playheadX = playheadBeat * pxPerBeat;
+
+  // the arrangement's own width, so the grid can always fill it
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = () => setViewWidth(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // keep the playhead on screen while the transport runs
   useEffect(() => {
