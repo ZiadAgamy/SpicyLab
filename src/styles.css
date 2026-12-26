@@ -2888,3 +2888,160 @@ select,
   color: #fff;
   border-color: var(--red);
 }
+
+/* ================= setup wizard ================= */
+.modal-setup {
+  width: min(660px, 88vw);
+}
+.modal-setup .modal-head,
+.modal-setup .modal-foot {
+  flex: none;
+}
+/* The library list is taller than the dialog: let the body scroll instead of
+   pushing the footer out over the list. */
+.modal-setup .modal-body {
+  min-height: 0;
+}
+.setup-steps {
+  display: flex;
+  gap: 4px;
+}
+.setup-step {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--txt3);
+  border: 1px solid var(--line2);
+  cursor: pointer;
+}
+.setup-step.on {
+  color: #fff;
+  background: var(--red);
+  border-color: var(--red);
+}
+.setup-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.setup-grid {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--txt3);
+}
+.setup-grid b {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--txt);
+  font-size: 11px;
+}
+.setup-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.setup-row .abtn {
+  height: 26px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.setup-row .abtn.on {
+  background: var(--bone);
+  border-color: var(--bone);
+  color: #1a1918;
+}
+.setup-note {
+  font-size: 10.5px;
+  color: var(--txt3);
+  line-height: 1.4;
+}
+.setup-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line2);
+  max-height: 240px;
+  overflow-y: auto;
+}
+.setup-item {
+  display: grid;
+  grid-template-columns: 18px 16px 1fr 160px;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line2);
+  color: var(--txt3);
+  cursor: pointer;
+  text-align: left;
+}
+.setup-item.on {
+  color: var(--txt);
+}
+.setup-item:hover {
+  background: var(--row-selected);
+}
+.setup-item-name {
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  color: var(--txt-name);
+}
+.setup-item-kind {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--txt3);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup-start {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.setup-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: var(--tracks-bg);
+  border: 1px solid var(--line2);
+  color: var(--txt3);
+  cursor: pointer;
+  text-align: left;
+}
+.setup-choice.on {
+  border-color: var(--red);
+  color: var(--txt);
+}
+.setup-choice b {
+  font-family: var(--cond);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--txt-name);
+}
+.setup-choice span {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line2);
+}
+.modal-foot .abtn {
+  height: 28px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}

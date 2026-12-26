@@ -28,6 +28,7 @@ import About from "./components/About";
 import Settings from "./components/Settings";
 import FxRack from "./components/FxRack";
 import PluginPanel from "./components/PluginPanel";
+import SetupWizard from "./components/SetupWizard";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
 import ContextMenu from "./components/ContextMenu";
@@ -81,6 +82,8 @@ export default function App() {
   const [fxTarget, setFxTarget] = useState<string | null>(null);
   /** The channel whose VST3 plugin panel is open: a track id, "master", or null. */
   const [vstTarget, setVstTarget] = useState<string | null>(null);
+  /** The first-run setup, also reachable from Options. */
+  const [setupOpen, setSetupOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
@@ -1439,7 +1442,7 @@ export default function App() {
         { label: "Mixer", onSelect: () => setDockTab("mixer") },
         { label: "Instrument", onSelect: () => setDockTab("keys") },
         { label: "Piano roll", onSelect: () => setDockTab("piano") },
-        { label: "Browser", disabled: true, hint: "Not built yet: the browser panel is empty" },
+        { label: "Browser", onSelect: () => setDockTab("browser") },
         { label: "Zoom in", onSelect: () => setPxPerBeat(Math.min(120, pxPerBeat * 1.3)) },
         { label: "Zoom out", onSelect: () => setPxPerBeat(Math.max(8, pxPerBeat / 1.3)) },
       ],
@@ -1447,6 +1450,7 @@ export default function App() {
     {
       label: "Options",
       items: [
+        { label: "Setup wizard", onSelect: () => setSetupOpen(true), hint: "Audio, library and a starting project" },
         { label: "Audio device", disabled: true, hint: "Not built yet: device picker in settings" },
         { label: "Buffer size", disabled: true, hint: "Not built yet: settings panel" },
         { label: "Mic input", onSelect: () => setSettingsOpen(true) },
@@ -1543,6 +1547,14 @@ export default function App() {
           }
         }}
         onClose={() => setFxTarget(null)}
+      />
+      <SetupWizard
+        open={setupOpen}
+        onClose={() => setSetupOpen(false)}
+        emptyProject={(project?.tracks.length ?? 0) === 0 && (project?.clips.length ?? 0) === 0}
+        onStart={(kind) => {
+          if (kind) addTrack(kind);
+        }}
       />
       <PluginPanel
         channel={vstTarget}

@@ -3,6 +3,7 @@ import { MagnifyingGlass, Plugs, ArrowClockwise } from "@phosphor-icons/react";
 import * as api from "../lib/api";
 import type { Track } from "../lib/types";
 import { ACTION_WEIGHT } from "../lib/icons";
+import { savedLibrary } from "./SetupWizard";
 
 type Props = {
   selectedTrack: Track | null;
@@ -33,7 +34,12 @@ export default function Browser({ selectedTrack, onAdd }: Props) {
   useEffect(scan, []);
 
   const shown = useMemo(() => {
-    const list = plugins ?? [];
+    // The setup wizard decides which plugins appear here; with no choice saved
+    // yet, everything the machine has is offered.
+    const library = savedLibrary();
+    const list = (plugins ?? []).filter(
+      (plugin) => library === null || library.includes(plugin.uid),
+    );
     const needle = query.trim().toLowerCase();
     if (needle === "") return list;
     return list.filter(
