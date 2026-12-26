@@ -225,8 +225,8 @@ fn project_save_packed(
 }
 
 #[tauri::command]
-fn pick_project_file() -> Result<Option<String>, String> {
-    let picked = rfd::FileDialog::new()
+fn pick_project_file(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let picked = rfd::FileDialog::new().set_parent(&window)
         .set_title("Save a single-file project")
         .add_filter("SpicyLab project", &["spicy"])
         .set_file_name("Song.spicy")
@@ -242,8 +242,8 @@ fn pick_project_file() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-fn pick_open_project() -> Result<Option<String>, String> {
-    let picked = rfd::FileDialog::new()
+fn pick_open_project(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let picked = rfd::FileDialog::new().set_parent(&window)
         .set_title("Open a SpicyLab project")
         .add_filter("SpicyLab project", &["spicy"])
         .pick_file();
@@ -402,7 +402,7 @@ fn save_edited_audio(
 
 /// Where to write an export, chosen with the system dialog.
 #[tauri::command]
-fn pick_export_path(format: String) -> Result<Option<String>, String> {
+fn pick_export_path(window: tauri::WebviewWindow, format: String) -> Result<Option<String>, String> {
     let (label, ext) = match format.as_str() {
         "mp3" => ("MP3 audio", "mp3"),
         "flac" => ("FLAC audio", "flac"),
@@ -412,6 +412,7 @@ fn pick_export_path(format: String) -> Result<Option<String>, String> {
         _ => ("WAV audio", "wav"),
     };
     let picked = rfd::FileDialog::new()
+        .set_parent(&window)
         .set_title("Export mix")
         .add_filter(label, &[ext])
         .set_file_name(format!("SpicyLab mix.{ext}"))
@@ -453,8 +454,8 @@ fn export_audio(
 }
 
 #[tauri::command]
-fn pick_audio_file() -> Result<Option<String>, String> {
-    let picked = rfd::FileDialog::new()
+fn pick_audio_file(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let picked = rfd::FileDialog::new().set_parent(&window)
         .set_title("Import audio")
         .add_filter(
             "Audio",
