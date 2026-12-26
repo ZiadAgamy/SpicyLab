@@ -20,6 +20,8 @@ type Props = {
   onArm: (id: string) => void;
   /** Show or hide this track's automation lane. */
   onAutomation: (id: string) => void;
+  /** Open this track's effects. */
+  onFx: (id: string) => void;
   onAdd: (kind: TrackKind) => void;
   onTrackMenu: (trackId: string, x: number, y: number) => void;
 };
@@ -37,6 +39,7 @@ export default function TrackHeaders({
   armed,
   onArm,
   onAutomation,
+  onFx,
   onTrackMenu,
 }: Props) {
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -190,6 +193,21 @@ export default function TrackHeaders({
                 aria-label="Automation lane"
               >
                 A
+              </button>
+              <button
+                className={`fx${track.fx.length > 0 ? " on" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFx(track.id);
+                }}
+                title={
+                  track.fx.length > 0
+                    ? `${track.fx.length} effect${track.fx.length === 1 ? "" : "s"} on this track`
+                    : "No effects yet - drag one here from the browser"
+                }
+                aria-label="Effects"
+              >
+                FX
               </button>
             </span>
             <button

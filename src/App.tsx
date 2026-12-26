@@ -1119,6 +1119,11 @@ export default function App() {
       try {
         const asset = await api.importAudio(path);
         const beats = atBeat ?? transport?.beats ?? 0;
+        // Name the track the sample will land on, so a drop that falls back to
+        // the first audio track says so instead of moving it silently.
+        const landing =
+          project?.tracks.find((t) => t.id === (ontoTrack ?? selectedTrack) && t.kind === "audio") ??
+          project?.tracks.find((t) => t.kind === "audio");
         mutate((prev) => {
           const wanted = ontoTrack ?? selectedTrack;
           const existing = prev.tracks.find((t) => t.id === wanted && t.kind === "audio")
@@ -1143,6 +1148,7 @@ export default function App() {
             clips: [...prev.clips, clip],
           };
         });
+        flashNotice(`placed ${asset.name}${landing ? ` on ${landing.name}` : " on a new audio track"}`);
         setError(null);
       } catch (e) {
         setError(String(e));
@@ -1150,7 +1156,7 @@ export default function App() {
         setBusy(false);
       }
     },
-    [mutate, selectedTrack, snap, transport?.beats]
+    [mutate, selectedTrack, snap, transport?.beats, project, flashNotice]
   );
 
 
@@ -1948,6 +1954,7 @@ export default function App() {
             if (track) updateTrack(id, { show_automation: !track.show_automation });
           }}
           onArm={(id) => setArmed((current) => (current === id ? null : id))}
+          onFx={(id) => setFxTarget(id)}
           onAdd={addTrack}
           onTrackMenu={openTrackMenu}
         />

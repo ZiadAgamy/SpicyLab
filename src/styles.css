@@ -604,6 +604,11 @@ body.track-dragging {
   border-color: var(--bone);
   color: #1a1918;
 }
+.trow .ms button.fx.on {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
 .trow .ms button.solo.on {
   background: var(--amber);
   border-color: var(--amber);
@@ -3260,6 +3265,9 @@ select,
   line-height: 1;
 }
 .ce-name {
+  /* The panel scrolls, and a shrinkable line collapsed to nothing, so the
+     sample's name was never on screen. */
+  flex: 0 0 auto;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--txt);

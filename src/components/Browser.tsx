@@ -393,11 +393,14 @@ export default function Browser({
                 tabIndex={0}
                 title={`${sample.pack}: ${sample.name}`}
                 onPointerDown={(event) => {
+                  // The + sits inside the row, so the press itself decides what
+                  // a click means: the row loads the sample, the + places it.
+                  const adding = (event.target as HTMLElement).closest(".sample-add") !== null;
                   startDrag(
                     event,
                     sample.name.replace(/\.wav$/i, ""),
                     { kind: "sample", path: sample.path },
-                    () => onPick(sample),
+                    adding ? () => onSample(sample.path) : () => onPick(sample),
                   );
                 }}
                 onKeyDown={(event) => {
@@ -410,17 +413,9 @@ export default function Browser({
                 <span className="browser-kind">
                   {Math.max(1, Math.round(sample.bytes / 1024))} KB
                 </span>
-                <button
-                  className="sample-add"
-                  title="Put this sample on the timeline"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onSample(sample.path);
-                  }}
-                >
+                <span className="sample-add" title="Put this sample on the timeline">
                   <Plus size={11} weight="bold" />
-                </button>
+                </span>
               </div>
             ))}
           </div>
