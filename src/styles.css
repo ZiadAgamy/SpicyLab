@@ -3424,7 +3424,9 @@ select,
 }
 .menustrip {
   position: relative;
-  z-index: 25;
+  /* Above the top bar (30): with the strip at the top of the window its
+     dropdown opens down over the bar, and the bar must not paint over it. */
+  z-index: 40;
 }
 /* Option 2: the six names spelled out in the top bar as metal tabs. */
 .menutabs {
