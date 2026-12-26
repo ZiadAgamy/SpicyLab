@@ -23,6 +23,8 @@ import {
   snapBeat,
 } from "./lib/types";
 import { History } from "./lib/history";
+import UpdateNotice, { type UpdateOffer } from "./components/UpdateNotice";
+import { SKIPPED_KEY, checkForUpdate } from "./lib/update";
 import TopBar from "./components/TopBar";
 import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
@@ -220,6 +222,9 @@ export default function App() {
   const [metronome, setMetronome] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  // A published newer build, offered once at start-up. Nothing is downloaded
+  // or changed until he picks Update now.
+  const [updateOffer, setUpdateOffer] = useState<UpdateOffer | null>(null);
   // Bars of click before capture starts: 0, 1 or 2. Remembered between runs.
   const [countIn, setCountIn] = useState(() => {
     const stored = window.localStorage.getItem("spicylab.countin");
@@ -1934,6 +1939,19 @@ export default function App() {
   }, [applyProject]);
 
   useEffect(() => {
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void checkForUpdate().then((offer) => {
+        if (alive && offer) setUpdateOffer(offer);
+      });
+    }, 2500);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.isContentEditable)) {
@@ -2170,6 +2188,20 @@ export default function App() {
       )}
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      {updateOffer && (
+        <UpdateNotice
+          offer={updateOffer}
+          onLater={() => {
+            window.localStorage.setItem(SKIPPED_KEY, updateOffer.version.replace(/^v/i, ""));
+            setUpdateOffer(null);
+            flashNotice("Not now: the app stays as it is");
+          }}
+          onUpdate={() => {
+            flashNotice("Downloading the new build");
+            setUpdateOffer(null);
+          }}
+        />
+      )}
       <QuitConfirm
         open={quitAsk}
         onSave={() => void quitSave()}
