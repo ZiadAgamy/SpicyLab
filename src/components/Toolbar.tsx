@@ -15,6 +15,7 @@ type Props = {
   onSplit: () => void;
   onDuplicate: () => void;
   onDeleteClip: () => void;
+  onQuantize: () => void;
 };
 
 /**
@@ -35,6 +36,7 @@ export default function Toolbar({
   onSplit,
   onDuplicate,
   onDeleteClip,
+  onQuantize,
 }: Props) {
   return (
     <div className="arr-toolbar">
@@ -74,6 +76,14 @@ export default function Toolbar({
         title="Delete the selected clip"
       >
         <span>DELETE</span>
+      </button>
+      <button
+        className="abtn"
+        onClick={onQuantize}
+        disabled={!selectedClip}
+        title={`Quantize the selected clip onto the ${snap === "off" ? grid : snap} grid (Q)`}
+      >
+        <span>QUANTIZE</span>
       </button>
       <span className="grow" />
       <button

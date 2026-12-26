@@ -85,6 +85,25 @@ export default function PianoRoll({
 
   const [preview, setPreviewState] = useState<Note | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  /** Pull notes onto the grid: the selected one, or all of them when none
+   *  is selected. Starts land on a step and lengths become whole steps, so a
+   *  note never ends inside the grid. */
+  const quantize = useCallback(() => {
+    const stepBeats = snapStep(snapMode) || 0.25;
+    const only = selected;
+    const next = notes.map((note) => {
+      if (only && note.id !== only) return note;
+      return {
+        ...note,
+        start: Math.max(0, Math.round(note.start / stepBeats) * stepBeats),
+        length: Math.max(stepBeats, Math.round(note.length / stepBeats) * stepBeats),
+      };
+    });
+    if (next.some((note, index) => note.start !== notes[index].start || note.length !== notes[index].length)) {
+      onNotes(next);
+    }
+  }, [notes, onNotes, selected, snapMode]);
+
   const dragRef = useRef<DragState | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -283,6 +302,18 @@ export default function PianoRoll({
           Click the grid to add a note · drag to move · drag the right edge to lengthen ·
           double-click or right-click a note to delete
         </span>
+        <button
+          className="abtn"
+          onClick={quantize}
+          disabled={notes.length === 0}
+          title={
+            selected
+              ? `Quantize the selected note to the ${SNAP_LABEL[snapMode === "off" ? "half" : snapMode]} grid`
+              : `Quantize every note in this clip to the ${SNAP_LABEL[snapMode === "off" ? "half" : snapMode]} grid`
+          }
+        >
+          <span>QUANTIZE</span>
+        </button>
         <button
           className={`abtn magnet${snapMode !== "off" ? " on" : ""}`}
           onClick={() => setSnapMode(snapMode === "off" ? "half" : "off")}

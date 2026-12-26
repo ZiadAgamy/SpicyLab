@@ -1037,6 +1037,29 @@ export default function App() {
     setSelectedClip(null);
   }, [mutate, selectedClip]);
 
+  /** Pull the selected clip's start onto the grid. A MIDI clip keeps its
+   *  length; its notes are quantized in the piano roll. */
+  const quantizeClip = useCallback(() => {
+    if (!selectedClip) return;
+    const mode: SnapMode = snap === "off" ? grid : snap;
+    let moved = 0;
+    mutate((p) => ({
+      ...p,
+      clips: p.clips.map((c) => {
+        if (c.id !== selectedClip) return c;
+        const at = snapBeat(c.start_beat, mode);
+        if (at === c.start_beat) return c;
+        moved = at - c.start_beat;
+        return { ...c, start_beat: at };
+      }),
+    }));
+    flashNotice(
+      moved === 0
+        ? `The clip already sits on the ${mode} grid`
+        : `Quantized the clip to the ${mode} grid`
+    );
+  }, [mutate, selectedClip, snap, grid, flashNotice]);
+
   const duplicateClip = useCallback(() => {
     const p = projectRef.current;
     if (!p || !selectedClip) return;
@@ -1900,11 +1923,14 @@ export default function App() {
         duplicateClip();
       } else if (event.key.toLowerCase() === "s" && !event.metaKey && !event.ctrlKey) {
         splitAtPlayhead();
+      } else if (event.key.toLowerCase() === "q" && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        quantizeClip();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [deleteClip, duplicateClip, onPlay, onStop, selectedClip, splitAtPlayhead, transport?.playing]);
+  }, [deleteClip, duplicateClip, onPlay, onStop, quantizeClip, selectedClip, splitAtPlayhead, transport?.playing]);
 
   /** The magnet: off means clips and notes move freely, on means the grid. */
   const applySnap = useCallback((mode: SnapMode) => {
@@ -2236,6 +2262,7 @@ export default function App() {
         onSplit={splitAtPlayhead}
         onDuplicate={duplicateClip}
         onDeleteClip={deleteClip}
+        onQuantize={quantizeClip}
       />
       <main className="main">
         <TrackHeaders
