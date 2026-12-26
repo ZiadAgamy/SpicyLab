@@ -2202,7 +2202,9 @@ export default function App() {
             flashNotice(`Downloading SpicyLab ${offer.version}`);
             void api
               .updateApply(offer.url ?? "")
-              .catch((e) => setError(`The update did not install: ${String(e)}`));
+              .catch((e) =>
+                flashNotice("The update did not install: " + String(e))
+              );
           }}
         />
       )}
