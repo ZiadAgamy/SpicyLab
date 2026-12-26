@@ -1,0 +1,10 @@
+{
+  "schema": 2,
+  "name": "auto",
+  "tempo": 120.0,
+  "tracks": [],
+  "clips": [],
+  "media": [],
+  "master_gain": 1.0,
+  "master_fx": []
+}
