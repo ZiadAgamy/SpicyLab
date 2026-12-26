@@ -16,6 +16,15 @@ import type { MenuGroup, MenuItem } from "./AppMenu";
 /** How the app menu is drawn. */
 export type MenuBarStyle = "sheet" | "bar" | "strip";
 
+/** Where the command strip sits in the window. */
+export type MenuBarPosition = "top" | "strip" | "bottom";
+
+export const MENU_POSITIONS: { value: MenuBarPosition; label: string; hint: string }[] = [
+  { value: "top", label: "Top of the window", hint: "Above everything, as the first row" },
+  { value: "strip", label: "Under the transport", hint: "Below the top bar, above the arrangement" },
+  { value: "bottom", label: "Above the mixer", hint: "At the foot of the arrangement, over the dock" },
+];
+
 export const MENU_STYLES: { value: MenuBarStyle; label: string; hint: string }[] = [
   {
     value: "sheet",

@@ -15,6 +15,7 @@ import { ACTION_WEIGHT } from "../lib/icons";
 import { Fader, Slider } from "./Controls";
 import Browser from "./Browser";
 import type { ApplyTarget } from "./ClipEditor";
+import { SPICY_INSTRUMENTS, deviceOf } from "../lib/devices";
 import InstrumentPanel from "./InstrumentPanel";
 import PianoRoll from "./PianoRoll";
 
@@ -236,6 +237,28 @@ export default function Mixer({
           />
         )}
         {tab === "keys" && instrument && (
+          <div className="dbody-keys-wrap">
+            <div className="ip-device-strip">
+              <span className="ip-device-title">SpicyLab instruments</span>
+              {SPICY_INSTRUMENTS.map((item) => {
+                const on = deviceOf(instrument.synth)?.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    className={`ip-device${on ? " on" : ""}`}
+                    onClick={() =>
+                      onUpdateTrack(instrument.id, {
+                        synth: { ...instrument.synth, ...item.synth },
+                      })
+                    }
+                    title={item.blurb}
+                  >
+                    <b>{item.name}</b>
+                    <span>{item.blurb}</span>
+                  </button>
+                );
+              })}
+            </div>
           <div className="dbody-keys">
             <InstrumentPanel
               track={instrument}
@@ -281,6 +304,7 @@ export default function Mixer({
                 );
               });
             })()}
+          </div>
           </div>
           </div>
         )}

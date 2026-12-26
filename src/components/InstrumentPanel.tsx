@@ -1,4 +1,5 @@
 import type { Track } from "../lib/types";
+import { deviceOf } from "../lib/devices";
 import { Slider } from "./Controls";
 
 type Props = {
@@ -54,10 +55,16 @@ export default function InstrumentPanel({
   const synth = track.synth;
   const filter = track.filter;
   const sample = track.sample ?? null;
+  const device = deviceOf(synth);
   const ms = (value: number) => `${Math.round(value)} ms`;
 
   return (
     <div className="ipanel">
+      {device && (
+        <p className="ip-banner">
+          {device.name}: {device.blurb}. Every control below is this instrument's.
+        </p>
+      )}
       {track.vst?.instrument && (
         <p className="ip-banner">
           {track.vst.name} plays this track. The oscillator and sampler below are off while a

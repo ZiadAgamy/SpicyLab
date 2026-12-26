@@ -204,6 +204,13 @@ struct SynthSettings {
     sustain: f32,
     release: f32,
     gain: f32,
+    /// Second oscillator detune, as a frequency ratio.
+    detune: f32,
+    sub: f32,
+    noise: f32,
+    /// Low-pass cutoff in Hz; 0 means the filter is out of the path.
+    cutoff: f32,
+    cutoff_env: f32,
 }
 
 /// A sample instrument: the audio to play, and the note it sounds at speed.
@@ -261,12 +268,18 @@ struct Voice {
     note: u8,
     freq: f32,
     phase: f32,
+    /// The second oscillator's own phase, so a detuned pair beats.
+    phase2: f32,
     /// read position, in samples, when the track plays a sample
     pos: f64,
     env: f32,
     vel: f32,
     stage: Stage,
     gate: bool,
+    /// This voice's noise generator state.
+    seed: u32,
+    /// This voice's low-pass memory.
+    lp: f32,
 }
 
 impl Voice {
@@ -275,12 +288,36 @@ impl Voice {
             note: 0,
             freq: 0.0,
             phase: 0.0,
+            phase2: 0.0,
             pos: 0.0,
             env: 0.0,
             vel: 1.0,
             stage: Stage::Idle,
             gate: false,
+            seed: 0x9e37_79b9,
+            lp: 0.0,
         }
+    }
+
+    /// A cheap deterministic noise sample, 1..-1, different per voice.
+    fn noise(&mut self) -> f32 {
+        self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (self.seed >> 9) as f32 / 4_194_304.0 - 1.0
+    }
+}
+
+/// One cycle of a wave shape, from a phase of 0..1.
+fn shape(phase: f32, wave: u8) -> f32 {
+    match wave {
+        1 => 2.0 * phase - 1.0,
+        2 => {
+            if phase < 0.5 {
+                1.0
+            } else {
+                -1.0
+            }
+        }
+        _ => (phase * TAU).sin(),
     }
 }
 
@@ -363,11 +400,16 @@ impl TrackDsp {
         voice.note = note;
         voice.freq = freq;
         voice.phase = 0.0;
+        voice.phase2 = 0.0;
         voice.pos = 0.0;
         voice.env = 0.0;
         voice.vel = vel.clamp(0.0, 1.0);
         voice.stage = Stage::Attack;
         voice.gate = true;
+        voice.lp = 0.0;
+        voice.seed = 0x9e37_79b9u32
+            .wrapping_add((note as u32).wrapping_mul(2_654_435_761))
+            .wrapping_add((vel * 1_000.0) as u32);
     }
 
     fn note_off(&mut self, note: u8) {
@@ -1474,6 +1516,11 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
             sustain: track.synth.sustain.clamp(0.0, 1.0),
             release: (track.synth.release_ms / 1000.0).max(0.001),
             gain: track.synth.gain.clamp(0.0, 1.0),
+            detune: 2f32.powf(track.synth.detune_cents.clamp(-100.0, 100.0) / 1200.0),
+            sub: track.synth.sub.clamp(0.0, 1.0),
+            noise: track.synth.noise.clamp(0.0, 1.0),
+            cutoff: track.synth.cutoff_hz.clamp(0.0, 18_000.0),
+            cutoff_env: track.synth.cutoff_env.clamp(0.0, 1.0),
         })
     } else {
         None
@@ -2041,7 +2088,7 @@ fn mix_tracks(
                                 }
                                 Stage::Idle => {}
                             }
-                            let wave = if let Some((data, _)) = &sample_play {
+                            let value = if let Some((data, _)) = &sample_play {
                                 let rate = sample_rates[(voice.note as usize).min(127)];
                                 voice.pos += rate as f64;
                                 let index = voice.pos as usize;
@@ -2056,25 +2103,47 @@ fn mix_tracks(
                                     a + (b - a) * frac
                                 }
                             } else {
-                                match synth.wave {
-                                    1 => 2.0 * voice.phase - 1.0,
-                                    2 => {
-                                        if voice.phase < 0.5 {
-                                            1.0
-                                        } else {
-                                            -1.0
-                                        }
-                                    }
-                                    _ => (voice.phase * TAU).sin(),
+                                // Two oscillators, a sub an octave down and a
+                                // touch of noise: what makes one SpicyLab
+                                // instrument sound unlike the next.
+                                let detuned = (synth.detune - 1.0).abs() > 0.0005;
+                                let first = shape(voice.phase, synth.wave);
+                                let mut value = if detuned { first * 0.62 } else { first };
+                                if detuned {
+                                    value += shape(voice.phase2, synth.wave) * 0.62;
+                                }
+                                if synth.sub > 0.0 {
+                                    // half the phase per sample: an octave down
+                                    value += (voice.phase * std::f32::consts::PI).sin()
+                                        * synth.sub
+                                        * 0.5;
+                                }
+                                if synth.noise > 0.0 {
+                                    value += voice.noise() * synth.noise * 0.35;
+                                }
+                                if synth.cutoff > 0.0 {
+                                    // the envelope opens the filter as it rises
+                                    let open = 1.0 + voice.env * synth.cutoff_env * 7.0;
+                                    let hz = (synth.cutoff * open).clamp(30.0, sr * 0.45);
+                                    let a = 1.0 - (-TAU * hz / sr).exp();
+                                    voice.lp += a * (value - voice.lp);
+                                    voice.lp
+                                } else {
+                                    value
                                 }
                             };
                             if sample_play.is_none() {
-                                voice.phase += voice.freq / sr;
+                                let step = voice.freq / sr;
+                                voice.phase += step;
                                 if voice.phase >= 1.0 {
                                     voice.phase -= 1.0;
                                 }
+                                voice.phase2 += step * synth.detune;
+                                if voice.phase2 >= 1.0 {
+                                    voice.phase2 -= 1.0;
+                                }
                             }
-                            voice_sum += wave * voice.env * voice.vel;
+                            voice_sum += value * voice.env * voice.vel;
                         }
                         *sample += voice_sum * synth.gain * 0.35;
                     }

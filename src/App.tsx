@@ -34,8 +34,8 @@ import ColorPalette from "./components/ColorPalette";
 import type { ApplyTarget } from "./components/ClipEditor";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
-import { MENU_STYLES, MenuStrip } from "./components/MenuBar";
-import type { MenuBarStyle } from "./components/MenuBar";
+import { MENU_POSITIONS, MENU_STYLES, MenuStrip } from "./components/MenuBar";
+import type { MenuBarPosition, MenuBarStyle } from "./components/MenuBar";
 import ContextMenu from "./components/ContextMenu";
 import type { MenuItem } from "./components/ContextMenu";
 import Mixer from "./components/Mixer";
@@ -64,6 +64,11 @@ function makeTrack(kind: TrackKind, index: number): Track {
       release_ms: 240,
       gain: 0.7,
       octave: 0,
+      detune_cents: 0,
+      sub: 0,
+      noise: 0,
+      cutoff_hz: 0,
+      cutoff_env: 0,
     },
     fx: [],
     automation: [],
@@ -104,18 +109,39 @@ export default function App() {
   // the setup flag, so it comes back the way he left it.
   const [menuStyle, setMenuStyle] = useState<MenuBarStyle>(() => {
     try {
-      const saved = localStorage.getItem("spicylab.menubar");
-      return saved === "bar" || saved === "strip" ? saved : "sheet";
+      const saved = localStorage.getItem("spicylab.menubar.v2");
+      if (saved === "bar" || saved === "sheet" || saved === "strip") return saved;
+      // A fresh install opens with the command strip: the shape he picked.
+      return "strip";
     } catch {
-      return "sheet";
+      return "strip";
     }
   });
   const chooseMenuStyle = useCallback((style: MenuBarStyle) => {
     setMenuStyle(style);
     try {
-      localStorage.setItem("spicylab.menubar", style);
+      localStorage.setItem("spicylab.menubar.v2", style);
     } catch {
       // a webview without storage keeps the choice for this session only
+    }
+  }, []);
+  // Where the command strip sits: top of the window, under the transport, or
+  // at the foot of the arrangement over the mixer.
+  const [menuPosition, setMenuPosition] = useState<MenuBarPosition>(() => {
+    try {
+      const saved = localStorage.getItem("spicylab.menubar.pos");
+      if (saved === "top" || saved === "strip" || saved === "bottom") return saved;
+      return "strip";
+    } catch {
+      return "strip";
+    }
+  });
+  const chooseMenuPosition = useCallback((position: MenuBarPosition) => {
+    setMenuPosition(position);
+    try {
+      localStorage.setItem("spicylab.menubar.pos", position);
+    } catch {
+      // session only, as above
     }
   }, []);
   const [meterDb, setMeterDb] = useState(-60);
@@ -1650,6 +1676,11 @@ export default function App() {
           onSelect: () => chooseMenuStyle(style.value),
           hint: style.hint,
         })),
+        ...MENU_POSITIONS.map((position) => ({
+          label: `${menuPosition === position.value ? "✓ " : ""}Menu bar position: ${position.label}`,
+          onSelect: () => chooseMenuPosition(position.value),
+          hint: position.hint,
+        })),
         { label: "Tempo", disabled: true, hint: "Set it from the counter in the top bar" },
       ],
     },
@@ -1685,6 +1716,7 @@ export default function App() {
   return (
     <div className="app">
       <Splash visible={!ready} error={null} />
+      {menuStyle === "strip" && menuPosition === "top" && <MenuStrip groups={appMenu} />}
       <TopBar
         projectName={project.name}
         saveState={saveState}
@@ -1720,7 +1752,7 @@ export default function App() {
         busy={busy}
         menuStyle={menuStyle}
       />
-      {menuStyle === "strip" && <MenuStrip groups={appMenu} />}
+      {menuStyle === "strip" && menuPosition === "strip" && <MenuStrip groups={appMenu} />}
       {menu && (
         <ContextMenu
           x={menu.x}
@@ -1883,6 +1915,7 @@ export default function App() {
           onClipMenu={openClipMenu}
         />
       </main>
+      {menuStyle === "strip" && menuPosition === "bottom" && <MenuStrip groups={appMenu} />}
       <Mixer
         project={project}
         selectedTrack={selectedTrack}

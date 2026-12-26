@@ -21,6 +21,16 @@ export type SynthSettings = {
   release_ms: number;
   gain: number;
   octave: number;
+  /** Second oscillator detune in cents, 0 leaves it out of the mix. */
+  detune_cents: number;
+  /** Level of the sub oscillator an octave down, 0..1. */
+  sub: number;
+  /** Level of the voice's own noise, 0..1. */
+  noise: number;
+  /** Low-pass cutoff in Hz; 0 leaves the tone untouched. */
+  cutoff_hz: number;
+  /** How far the envelope opens the filter, 0..1. */
+  cutoff_env: number;
 };
 
 /** A sample played across the keyboard, pitched from its root note. */

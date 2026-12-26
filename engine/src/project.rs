@@ -145,6 +145,23 @@ pub struct Synth {
     pub release_ms: f32,
     pub gain: f32,
     pub octave: i32,
+    /// How far the second oscillator is detuned from the first, in cents. This
+    /// and the three below are what separate SpicyLab's own instruments from
+    /// one another; an old project with none of them plays as it did.
+    #[serde(default)]
+    pub detune_cents: f32,
+    /// Level of the sub oscillator an octave down, 0..1.
+    #[serde(default)]
+    pub sub: f32,
+    /// Level of the voice's own noise, 0..1.
+    #[serde(default)]
+    pub noise: f32,
+    /// Low-pass cutoff in Hz; 0 leaves the tone untouched.
+    #[serde(default)]
+    pub cutoff_hz: f32,
+    /// How far the envelope opens the filter, 0..1.
+    #[serde(default)]
+    pub cutoff_env: f32,
 }
 
 impl Default for Synth {
@@ -157,6 +174,11 @@ impl Default for Synth {
             release_ms: 240.0,
             gain: 0.7,
             octave: 0,
+            detune_cents: 0.0,
+            sub: 0.0,
+            noise: 0.0,
+            cutoff_hz: 0.0,
+            cutoff_env: 0.0,
         }
     }
 }
