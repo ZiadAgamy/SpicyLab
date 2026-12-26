@@ -13,7 +13,7 @@ import type { AutoParam, Clip, MediaAsset, Track } from "../lib/types";
 import { SPICY_EFFECTS, SPICY_INSTRUMENTS, deviceOf } from "../lib/devices";
 import type { SpicyDevice, SpicyEffect } from "../lib/devices";
 import { ACTION_WEIGHT } from "../lib/icons";
-import { savedLibrary } from "./SetupWizard";
+import { savedDevices, savedLibrary } from "./SetupWizard";
 import ClipEditor from "./ClipEditor";
 import type { ApplyTarget } from "./ClipEditor";
 
@@ -27,6 +27,8 @@ type Props = {
   onDevice: (trackId: string, device: SpicyDevice) => void;
   /** Put one of SpicyLab's own effects on a channel: a track id, or "master". */
   onEffect: (channel: string, effect: SpicyEffect) => void;
+  /** Changes when the setup wizard closes, so the shelves re-read the library. */
+  libraryVersion: number;
   /** The sample the editor is working on, when one was clicked. */
   pick: api.SampleEntry | null;
   onPick: (sample: api.SampleEntry | null) => void;
@@ -60,6 +62,7 @@ export default function Browser({
   onSample,
   onDevice,
   onEffect,
+  libraryVersion,
   pick,
   onPick,
   clip,
@@ -204,27 +207,36 @@ export default function Browser({
         plugin.vendor.toLowerCase().includes(needle) ||
         plugin.category.toLowerCase().includes(needle),
     );
-  }, [plugins, query]);
+  }, [plugins, query, libraryVersion]);
 
   const deviceShown = useMemo(() => {
+    // The setup wizard decides which of SpicyLab's own devices appear here.
+    const library = savedDevices();
+    const list = SPICY_INSTRUMENTS.filter(
+      (device) => library === null || library.includes(device.id),
+    );
     const needle = query.trim().toLowerCase();
-    if (needle === "") return SPICY_INSTRUMENTS;
-    return SPICY_INSTRUMENTS.filter(
+    if (needle === "") return list;
+    return list.filter(
       (device) =>
         device.name.toLowerCase().includes(needle) ||
         device.blurb.toLowerCase().includes(needle),
     );
-  }, [query]);
+  }, [query, libraryVersion]);
 
   const effectShown = useMemo(() => {
+    const library = savedDevices();
+    const list = SPICY_EFFECTS.filter(
+      (effect) => library === null || library.includes(effect.id),
+    );
     const needle = query.trim().toLowerCase();
-    if (needle === "") return SPICY_EFFECTS;
-    return SPICY_EFFECTS.filter(
+    if (needle === "") return list;
+    return list.filter(
       (effect) =>
         effect.name.toLowerCase().includes(needle) ||
         effect.blurb.toLowerCase().includes(needle),
     );
-  }, [query]);
+  }, [query, libraryVersion]);
 
   const sampleShown = useMemo(() => {
     const needle = query.trim().toLowerCase();

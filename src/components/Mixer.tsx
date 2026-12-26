@@ -53,6 +53,8 @@ type Props = {
   onDevice: (trackId: string, device: SpicyDevice) => void;
   /** Put one of SpicyLab's own effects on a channel. */
   onEffect: (channel: string, effect: SpicyEffect) => void;
+  /** Changes when the setup wizard closes: the browser re-reads the library. */
+  libraryVersion: number;
   /** The sample the clip editor is working on, when one was clicked. */
   browserPick: api.SampleEntry | null;
   onPick: (sample: api.SampleEntry | null) => void;
@@ -144,6 +146,7 @@ export default function Mixer({
   onSample,
   onDevice,
   onEffect,
+  libraryVersion,
   browserPick,
   onPick,
   editClip,
@@ -234,6 +237,7 @@ export default function Mixer({
             onSample={onSample}
             onDevice={onDevice}
             onEffect={onEffect}
+            libraryVersion={libraryVersion}
             pick={browserPick}
             onPick={onPick}
             clip={editClip}

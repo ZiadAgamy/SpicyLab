@@ -148,6 +148,9 @@ export default function App() {
   }, []);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
+  // Bumped when the setup wizard closes, so the browser re-reads which devices
+  // and plugins the library step left ticked.
+  const [libraryVersion, setLibraryVersion] = useState(0);
   /** The sample the clip editor is working on, when one was clicked. */
   const [browserPick, setBrowserPick] = useState<api.SampleEntry | null>(null);
   const [dockTab, setDockTab] = useState<DockTab>("mixer");
@@ -1865,7 +1868,10 @@ export default function App() {
       )}
       <SetupWizard
         open={setupOpen}
-        onClose={() => setSetupOpen(false)}
+        onClose={() => {
+          setSetupOpen(false);
+          setLibraryVersion((version) => version + 1);
+        }}
         emptyProject={(project?.tracks.length ?? 0) === 0 && (project?.clips.length ?? 0) === 0}
         onStart={(kind) => {
           if (kind) addTrack(kind);
@@ -2005,6 +2011,7 @@ export default function App() {
         }}
         onDevice={applyDevice}
         onEffect={addEffectTo}
+        libraryVersion={libraryVersion}
         browserPick={browserPick}
         onPick={setBrowserPick}
         editClip={editClip}

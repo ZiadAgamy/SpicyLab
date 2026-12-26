@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle, Circle, Plugs, Waveform } from "@phosphor-icons/react";
+import { CheckCircle, Circle, PianoKeys, Plugs, SlidersHorizontal, Waveform } from "@phosphor-icons/react";
 import * as api from "../lib/api";
 import type { TrackKind } from "../lib/types";
+import { SPICY_EFFECTS, SPICY_INSTRUMENTS } from "../lib/devices";
 import { ACTION_WEIGHT } from "../lib/icons";
 
 type Props = {
@@ -15,9 +16,16 @@ type Props = {
 /** Where the library choice is kept between runs. */
 export const LIBRARY_KEY = "spicylab.library";
 
-export function savedLibrary(): string[] | null {
+/**
+ * SpicyLab's own devices are kept under their own key, so a machine that has
+ * only ever saved a plugin list still opens with every instrument and effect
+ * in the browser.
+ */
+export const DEVICE_KEY = "spicylab.library.devices";
+
+function readList(key: string): string[] | null {
   try {
-    const raw = localStorage.getItem(LIBRARY_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const list = JSON.parse(raw);
     return Array.isArray(list) ? list.map(String) : null;
@@ -25,6 +33,16 @@ export function savedLibrary(): string[] | null {
     return null;
   }
 }
+
+export function savedLibrary(): string[] | null {
+  return readList(LIBRARY_KEY);
+}
+
+export function savedDevices(): string[] | null {
+  return readList(DEVICE_KEY);
+}
+
+const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
 
 const STEPS = ["Audio", "Library", "Start"] as const;
 
@@ -39,6 +57,7 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
   const [status, setStatus] = useState<api.EngineStatus | null>(null);
   const [plugins, setPlugins] = useState<api.VstInfo[]>([]);
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  const [chosenDevices, setChosenDevices] = useState<Record<string, boolean>>({});
   const [start, setStart] = useState<TrackKind | null>("instrument");
   const [tone, setTone] = useState(false);
 
@@ -57,6 +76,14 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
         setChosen(next);
       })
       .catch(() => setPlugins([]));
+    // SpicyLab's own devices: everything ships with the program, so everything
+    // starts ticked unless he unticked it last time.
+    const savedDev = savedDevices();
+    const devices: Record<string, boolean> = {};
+    for (const item of [...SPICY_INSTRUMENTS, ...SPICY_EFFECTS]) {
+      devices[item.id] = savedDev === null ? true : savedDev.includes(item.id);
+    }
+    setChosenDevices(devices);
   }, [open]);
 
   const picked = useMemo(
@@ -64,11 +91,28 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
     [plugins, chosen],
   );
 
+  const pickedDevices = useMemo(
+    () =>
+      [...SPICY_INSTRUMENTS, ...SPICY_EFFECTS]
+        .filter((item) => chosenDevices[item.id] !== false)
+        .map((item) => item.id),
+    [chosenDevices],
+  );
+
+  const pickedBytes = useMemo(
+    () =>
+      [...SPICY_INSTRUMENTS, ...SPICY_EFFECTS]
+        .filter((item) => chosenDevices[item.id] !== false)
+        .reduce((sum, item) => sum + item.size_bytes, 0),
+    [chosenDevices],
+  );
+
   if (!open) return null;
 
   const finish = () => {
     try {
       localStorage.setItem(LIBRARY_KEY, JSON.stringify(picked));
+      localStorage.setItem(DEVICE_KEY, JSON.stringify(pickedDevices));
       localStorage.setItem("spicylab.setup", "done");
     } catch {
       // A browser that refuses storage still gets a working session; the
@@ -141,37 +185,104 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
           {step === 1 && (
             <div className="setup-panel">
               <p className="modal-text">
-                These plugins are installed on this machine. Untick any you do not want in the
-                browser; the built-in effects stay either way.
+                SpicyLab's own instruments and effects come with the program. Untick any you do not
+                want in the browser; what is ticked here is what the browser lists.
               </p>
-              {plugins.length === 0 && (
-                <p className="modal-text">
-                  No VST3 plugins found in <b>~/.vst3</b> or <b>/usr/lib/vst3</b>.
-                </p>
-              )}
-              <div className="setup-list">
-                {plugins.map((plugin) => {
-                  const on = chosen[plugin.uid] !== false;
-                  return (
-                    <button
-                      key={plugin.uid}
-                      className={`setup-item${on ? " on" : ""}`}
-                      onClick={() => setChosen({ ...chosen, [plugin.uid]: !on })}
-                    >
-                      {on ? (
-                        <CheckCircle size={13} weight="fill" />
-                      ) : (
-                        <Circle size={13} weight={ACTION_WEIGHT} />
-                      )}
-                      <Plugs size={12} weight={ACTION_WEIGHT} />
-                      <span className="setup-item-name">{plugin.name}</span>
-                      <span className="setup-item-kind">
-                        {plugin.instrument ? "Instrument" : "Effect"} · {plugin.vendor}
-                      </span>
-                    </button>
-                  );
-                })}
+
+              <div className="setup-group">
+                <span className="setup-head">SpicyLab instruments</span>
+                <div className="setup-list">
+                  {SPICY_INSTRUMENTS.map((device) => {
+                    const on = chosenDevices[device.id] !== false;
+                    return (
+                      <button
+                        key={device.id}
+                        className={`setup-item${on ? " on" : ""}`}
+                        title={device.blurb}
+                        onClick={() =>
+                          setChosenDevices({ ...chosenDevices, [device.id]: !on })
+                        }
+                      >
+                        {on ? (
+                          <CheckCircle size={13} weight="fill" />
+                        ) : (
+                          <Circle size={13} weight={ACTION_WEIGHT} />
+                        )}
+                        <PianoKeys size={12} weight={ACTION_WEIGHT} />
+                        <span className="setup-item-name">{device.name}</span>
+                        <span className="setup-item-kind">
+                          Instrument · {mb(device.size_bytes)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
+              <div className="setup-group">
+                <span className="setup-head">SpicyLab effects</span>
+                <div className="setup-list">
+                  {SPICY_EFFECTS.map((effect) => {
+                    const on = chosenDevices[effect.id] !== false;
+                    return (
+                      <button
+                        key={effect.id}
+                        className={`setup-item${on ? " on" : ""}`}
+                        title={effect.blurb}
+                        onClick={() =>
+                          setChosenDevices({ ...chosenDevices, [effect.id]: !on })
+                        }
+                      >
+                        {on ? (
+                          <CheckCircle size={13} weight="fill" />
+                        ) : (
+                          <Circle size={13} weight={ACTION_WEIGHT} />
+                        )}
+                        <SlidersHorizontal size={12} weight={ACTION_WEIGHT} />
+                        <span className="setup-item-name">{effect.name}</span>
+                        <span className="setup-item-kind">Effect · {mb(effect.size_bytes)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="setup-group">
+                <span className="setup-head">Plugins on this machine</span>
+                {plugins.length === 0 && (
+                  <p className="modal-text">
+                    No VST3 plugins found in <b>~/.vst3</b> or <b>/usr/lib/vst3</b>.
+                  </p>
+                )}
+                <div className="setup-list">
+                  {plugins.map((plugin) => {
+                    const on = chosen[plugin.uid] !== false;
+                    return (
+                      <button
+                        key={plugin.uid}
+                        className={`setup-item${on ? " on" : ""}`}
+                        onClick={() => setChosen({ ...chosen, [plugin.uid]: !on })}
+                      >
+                        {on ? (
+                          <CheckCircle size={13} weight="fill" />
+                        ) : (
+                          <Circle size={13} weight={ACTION_WEIGHT} />
+                        )}
+                        <Plugs size={12} weight={ACTION_WEIGHT} />
+                        <span className="setup-item-name">{plugin.name}</span>
+                        <span className="setup-item-kind">
+                          {plugin.instrument ? "Instrument" : "Effect"} · {plugin.vendor}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <p className="setup-note">
+                {pickedDevices.length} of {SPICY_INSTRUMENTS.length + SPICY_EFFECTS.length} SpicyLab
+                devices · {mb(pickedBytes)} · {picked.length} of {plugins.length} plugins
+              </p>
             </div>
           )}
 
