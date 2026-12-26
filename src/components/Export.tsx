@@ -7,7 +7,7 @@ type Props = {
   open: boolean;
   busy: boolean;
   onClose: () => void;
-  onExport: (format: string, bitDepth: number, bitrateKbps: number) => void;
+  onExport: (format: string, bitDepth: number, bitrateKbps: number, stems: boolean) => void;
 };
 
 const FORMATS = [
@@ -31,6 +31,7 @@ export default function Export({ open, busy, onClose, onExport }: Props) {
   const [format, setFormat] = useState("wav");
   const [depth, setDepth] = useState(24);
   const [bitrate, setBitrate] = useState(320);
+  const [stems, setStems] = useState(false);
 
   if (!open) return null;
   return createPortal(
@@ -94,6 +95,16 @@ export default function Export({ open, busy, onClose, onExport }: Props) {
             </>
           )}
 
+          <p className="modal-heading">What to write</p>
+          <button
+            className={`setup-choice${stems ? " on" : ""}`}
+            onClick={() => setStems(!stems)}
+            disabled={busy}
+          >
+            <b>Every track on its own</b>
+            <span>One file per track beside the mix, each with its own level and effects</span>
+          </button>
+
           <p className="modal-text">
             Renders the whole arrangement from bar one to the end of the last clip, offline and
             faster than realtime, through the same mixer the app plays through.
@@ -106,9 +117,9 @@ export default function Export({ open, busy, onClose, onExport }: Props) {
             <button
               className="abtn acc"
               disabled={busy}
-              onClick={() => onExport(format, depth, bitrate)}
+              onClick={() => onExport(format, depth, bitrate, stems)}
             >
-              {busy ? "EXPORTING…" : "EXPORT"}
+              {busy ? "EXPORTING…" : stems ? "EXPORT MIX + TRACKS" : "EXPORT"}
             </button>
           </div>
         </div>

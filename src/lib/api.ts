@@ -84,6 +84,8 @@ export const pickExportPath = (format: string) =>
   invoke<string | null>("pick_export_path", { format });
 export const exportAudio = (path: string, format: string, bitDepth: number, bitrateKbps: number) =>
   invoke<string>("export_audio", { path, format, bitDepth, bitrateKbps });
+export const exportStems = (path: string, format: string, bitDepth: number, bitrateKbps: number) =>
+  invoke<string>("export_stems", { path, format, bitDepth, bitrateKbps });
 
 export type MixerState = {
   master_peak_db: number;

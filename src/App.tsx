@@ -687,12 +687,14 @@ export default function App() {
   }, []);
 
   const runExport = useCallback(
-    async (format: string, bitDepth: number, bitrateKbps: number) => {
+    async (format: string, bitDepth: number, bitrateKbps: number, stems: boolean) => {
       try {
         const path = await api.pickExportPath(format);
         if (!path) return;
         setBusy(true);
-        const message = await api.exportAudio(path, format, bitDepth, bitrateKbps);
+        const message = stems
+          ? await api.exportStems(path, format, bitDepth, bitrateKbps)
+          : await api.exportAudio(path, format, bitDepth, bitrateKbps);
         flashNotice(`Exported ${message}`);
         setExportOpen(false);
         setError(null);

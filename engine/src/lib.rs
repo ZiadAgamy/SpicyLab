@@ -940,6 +940,38 @@ impl EngineHandle {
     /// Render the project offline, faster than realtime, through the same
     /// mixer the audio callback uses.
     pub fn render(&self, project: &Project, end_beat: f64) -> Result<Rendered, String> {
+        self.render_with(project, end_beat, true)
+    }
+
+    /// Render one track on its own: its clips, its level, pan and effects, with
+    /// every other track silent and the master chain left out, so the stem
+    /// drops into another session the way it was mixed here.
+    pub fn render_stem(
+        &self,
+        project: &Project,
+        track_id: &str,
+        end_beat: f64,
+    ) -> Result<Rendered, String> {
+        let mut alone = project.clone();
+        for track in alone.tracks.iter_mut() {
+            if track.id == track_id {
+                track.muted = false;
+                track.solo = false;
+            } else {
+                track.muted = true;
+            }
+        }
+        alone.master_fx.clear();
+        alone.master_vst = None;
+        self.render_with(&alone, end_beat, false)
+    }
+
+    fn render_with(
+        &self,
+        project: &Project,
+        end_beat: f64,
+        master: bool,
+    ) -> Result<Rendered, String> {
         self.set_project(project.clone())?;
         let snapshot = self.shared.snapshot.lock().unwrap().clone();
         let sr = self.status.sample_rate;
@@ -983,12 +1015,14 @@ impl EngineHandle {
                 &mut left,
                 &mut right,
             );
-            if let Some(slot) = vst_map.get("master") {
-                if let Ok(mut inst) = slot.try_lock() {
-                    inst.process_stereo(&mut left[..frames], &mut right[..frames]);
+            if master {
+                if let Some(slot) = vst_map.get("master") {
+                    if let Ok(mut inst) = slot.try_lock() {
+                        inst.process_stereo(&mut left[..frames], &mut right[..frames]);
+                    }
                 }
+                fx::apply_master(&snapshot.master_fx, &mut master_chains, &mut left, &mut right);
             }
-            fx::apply_master(&snapshot.master_fx, &mut master_chains, &mut left, &mut right);
             for index in 0..frames {
                 out.push(left[index].clamp(-1.0, 1.0));
                 out.push(right[index].clamp(-1.0, 1.0));

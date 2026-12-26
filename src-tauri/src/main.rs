@@ -503,6 +503,77 @@ fn export_audio(
     ))
 }
 
+/// Write each track as its own file beside the mix, so a song can be handed on
+/// with every part separate. Muted tracks are skipped, and each stem carries its
+/// own level, pan and effects but not the master chain.
+#[tauri::command]
+fn export_stems(
+    path: String,
+    format: String,
+    bit_depth: u32,
+    bitrate_kbps: u32,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let engine = state.engine()?;
+    let project = engine.load_project()?;
+    if project.tracks.is_empty() {
+        return Err("Nothing to export: the project has no tracks.".to_string());
+    }
+    let end = project
+        .clips
+        .iter()
+        .map(|clip| clip.start_beat + clip.duration_sec * project.tempo / 60.0)
+        .fold(0.0f64, f64::max)
+        .max(4.0);
+    let mix = std::path::Path::new(&path);
+    let dir = mix.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+    let stem = mix
+        .file_stem()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| project.name.clone());
+    let ext = mix
+        .extension()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| format.clone());
+    // The mix itself first, at the path he picked, then a file for each track.
+    let mix_render = engine.render(&project, end)?;
+    let mix_peak = mix_render.samples.iter().fold(0.0f32, |acc, s| acc.max(s.abs()));
+    if mix_peak <= 1e-6 {
+        return Err("The mix came out silent: check the track levels and the clips.".to_string());
+    }
+    spicylab_engine::export::encode(&mix_render, mix, &format, bit_depth, bitrate_kbps)?;
+    let mut written: Vec<String> = Vec::new();
+    let mut silent: Vec<String> = Vec::new();
+    for track in project.tracks.iter() {
+        if track.muted {
+            continue;
+        }
+        let rendered = engine.render_stem(&project, &track.id, end)?;
+        let peak = rendered.samples.iter().fold(0.0f32, |acc, s| acc.max(s.abs()));
+        if peak <= 1e-6 {
+            silent.push(track.name.clone());
+            continue;
+        }
+        // A track name can hold a slash or a colon; neither belongs in a file name.
+        let safe: String = track
+            .name
+            .chars()
+            .map(|c| if c == '/' || c == '\\' || c == ':' { '-' } else { c })
+            .collect();
+        let target = dir.join(format!("{stem} - {safe}.{ext}"));
+        spicylab_engine::export::encode(&rendered, &target, &format, bit_depth, bitrate_kbps)?;
+        written.push(target.display().to_string());
+    }
+    if written.is_empty() {
+        return Err("Nothing to export: every track came out silent.".to_string());
+    }
+    let mut message = format!("{} stems written beside the mix", written.len());
+    if !silent.is_empty() {
+        message.push_str(&format!(" · silent: {}", silent.join(", ")));
+    }
+    Ok(message)
+}
+
 #[tauri::command]
 fn pick_audio_file(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
     let picked = rfd::FileDialog::new().set_parent(&window)
@@ -876,6 +947,7 @@ fn main() {
             pick_audio_file,
             pick_export_path,
             export_audio,
+            export_stems,
             mixer_state,
             vst_scan,
             vst_add,
