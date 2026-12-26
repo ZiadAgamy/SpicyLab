@@ -64,7 +64,7 @@ Per-track level and pan, a low-pass and a delay on each channel, an FX rack and 
 Linux (the engine talks to ALSA, so a running PipeWire or PulseAudio server is needed, plus the ALSA headers):
 
 ```sh
-git clone https://github.com/ZiadAgamy/spicylab
+git clone https://github.com/ZiadAgamy/SpicyLab
 cd spicylab
 npm install
 npm run build
