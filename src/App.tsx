@@ -494,7 +494,12 @@ export default function App() {
         setExportOpen(false);
         setError(null);
       } catch (e) {
-        setError(String(e));
+        // Close the panel and say why in the status line: an export that never
+        // happened should never look like one that did.
+        setExportOpen(false);
+        const reason = String(e);
+        setError(reason);
+        flashNotice(reason);
       } finally {
         setBusy(false);
       }

@@ -438,6 +438,21 @@ fn export_audio(
         .fold(0.0f64, f64::max)
         .max(4.0);
     let rendered = engine.render(&project, end)?;
+    // An export that lands silent is worse than no export: say so instead of
+    // writing a file that looks like a finished mix.
+    let peak = rendered.samples.iter().fold(0.0f32, |acc, s| acc.max(s.abs()));
+    if peak <= 1e-6 {
+        let tracks = project.tracks.len();
+        let muted = project.tracks.iter().filter(|track| track.muted).count();
+        let message = if tracks > 0 && muted == tracks {
+            "Nothing to export: every track is muted.".to_string()
+        } else if project.clips.is_empty() {
+            "Nothing to export: the arrangement has no clips.".to_string()
+        } else {
+            "The mix came out silent: check the track levels and the clips on the timeline.".to_string()
+        };
+        return Err(message);
+    }
     let report = spicylab_engine::export::encode(
         &rendered,
         std::path::Path::new(&path),
