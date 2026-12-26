@@ -5,6 +5,8 @@ type Props = {
   status: EngineStatus | null;
   error: string | null;
   notice: string | null;
+  /** What the control under the pointer does, shown while it is hovered. */
+  hint: string | null;
   testTone: boolean;
   onToggleTestTone: () => void;
   metronome: boolean;
@@ -15,6 +17,7 @@ export default function StatusBar({
   status,
   error,
   notice,
+  hint,
   testTone,
   onToggleTestTone,
   metronome,
@@ -43,7 +46,11 @@ export default function StatusBar({
         {rate}
       </span>
 
-      {notice && <span className="status-notice">{notice}</span>}
+      {hint ? (
+        <span className="status-hint">{hint}</span>
+      ) : (
+        notice && <span className="status-notice">{notice}</span>
+      )}
 
       <span className="spacer" />
 

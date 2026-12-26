@@ -3654,3 +3654,16 @@ select,
   color: var(--txt3);
   margin-top: auto;
 }
+
+/* The bottom line doubles as a hint bar: what the control under the pointer
+   does, in the same place the notices appear. */
+.statusbar .status-hint {
+  font-family: var(--ui);
+  font-size: 11px;
+  color: var(--txt2);
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}

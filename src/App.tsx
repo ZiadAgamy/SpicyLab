@@ -92,6 +92,8 @@ export default function App() {
   >(null);
   const onRecordRef = useRef<(() => void) | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  /** The one-line hint for whatever control the pointer is resting on. */
+  const [hint, setHint] = useState<string | null>(null);
   /** The new-project dialog: empty project or a template. */
   const [newOpen, setNewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -179,6 +181,52 @@ export default function App() {
   const noticeTimer = useRef<number | null>(null);
   const projectRef = useRef<Project | null>(null);
   const meterRef = useRef(-60);
+
+  // The bottom line doubles as a hint bar: whatever control the pointer is on
+  // says what it does there, in the same plain words as its tooltip. The
+  // tooltip itself is taken off the element while it is hovered, so the
+  // browser's own bubble does not sit on top of the app.
+  useEffect(() => {
+    const find = (node: EventTarget | null): HTMLElement | null => {
+      // The pointer often lands on the icon inside a button, and an SVG icon is
+      // not an HTMLElement, so start from any element and walk up.
+      let el = node instanceof Element ? (node as HTMLElement) : null;
+      while (el && el !== document.body) {
+        if (el.dataset.tip) return el;
+        const title = el.getAttribute("title");
+        if (title && title.trim()) return el;
+        el = el.parentElement;
+      }
+      return null;
+    };
+    const onOver = (event: MouseEvent) => {
+      const el = find(event.target);
+      if (!el) {
+        setHint(null);
+        return;
+      }
+      const title = el.getAttribute("title");
+      if (title) {
+        el.dataset.tip = title;
+        el.removeAttribute("title");
+      }
+      const text = (el.dataset.tip ?? "").trim();
+      setHint(text || null);
+    };
+    const onOut = (event: MouseEvent) => {
+      const el = find(event.target);
+      if (el && el.dataset.tip && !el.getAttribute("title")) {
+        el.setAttribute("title", el.dataset.tip);
+      }
+      setHint(null);
+    };
+    document.addEventListener("mouseover", onOver, true);
+    document.addEventListener("mouseout", onOut, true);
+    return () => {
+      document.removeEventListener("mouseover", onOver, true);
+      document.removeEventListener("mouseout", onOut, true);
+    };
+  }, []);
 
   const applyProject = useCallback((next: Project) => {
     projectRef.current = next;
@@ -2155,6 +2203,7 @@ export default function App() {
         status={status}
         error={error}
         notice={notice}
+        hint={hint}
         testTone={transport?.test_tone ?? false}
         onToggleTestTone={onToggleTestTone}
       />
