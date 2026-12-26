@@ -1253,7 +1253,7 @@ impl EngineHandle {
         }
         self.fill_vst_state(project);
         let json = serde_json::to_string_pretty(project).map_err(|e| e.to_string())?;
-        std::fs::write(path, json).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
+        write_project_atomic(path, &json)?;
         Ok(project.clone())
     }
 
@@ -1300,7 +1300,18 @@ impl EngineHandle {
     pub fn load_project(&self) -> Result<Project, String> {
         let path = self.project_path();
         if path.exists() {
-            let mut project = read_project(&path)?;
+            // If the project file will not read, the copy from before the last
+            // save is the next best thing: open that instead of nothing.
+            let mut project = match read_project(&path) {
+                Ok(project) => project,
+                Err(problem) => match read_project(&backup_path(&path)) {
+                    Ok(project) => {
+                        eprintln!("spicylab: {problem}; opened the previous good save instead");
+                        project
+                    }
+                    Err(_) => return Err(problem),
+                },
+            };
             project.name = name_from_path(&path);
             resolve_media(&mut project, &path);
             self.load_media(&project)?;
@@ -1671,6 +1682,37 @@ pub fn media_dir_for(project_path: &Path) -> PathBuf {
         .unwrap_or_else(|| "Untitled".to_string());
     let dir = project_path.parent().unwrap_or(Path::new(".")).to_path_buf();
     dir.join(format!("{stem}.media"))
+}
+
+/// The copy kept beside a project: the state it held before the latest save.
+fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".bak");
+    path.with_file_name(name)
+}
+
+/// Save so a crash cannot cost him the project. The new text is written to a
+/// temporary file beside the project and flushed to disk, the copy it is about
+/// to replace is kept as `<name>.bak`, and only then does the new file take the
+/// project's place in one step. Dying at any point leaves either the old file
+/// or the new one, never half of each.
+fn write_project_atomic(path: &Path, json: &str) -> Result<(), String> {
+    use std::io::Write;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let tmp = path.with_extension("spicy.tmp");
+    let mut file = std::fs::File::create(&tmp)
+        .map_err(|e| format!("cannot save {}: {e}", tmp.display()))?;
+    file.write_all(json.as_bytes())
+        .map_err(|e| format!("cannot save {}: {e}", tmp.display()))?;
+    file.sync_all()
+        .map_err(|e| format!("cannot save {}: {e}", tmp.display()))?;
+    drop(file);
+    if path.exists() {
+        let _ = std::fs::copy(path, backup_path(path));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
+    Ok(())
 }
 
 fn read_project(path: &Path) -> Result<Project, String> {

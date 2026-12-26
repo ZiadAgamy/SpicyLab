@@ -2003,7 +2003,9 @@ export default function App() {
   const ready = project !== null && status !== null;
 
   if (!project) {
-    return <Splash visible error={null} />;
+    // The project could not be read: say why instead of leaving him looking at
+    // the logo forever. The engine has already tried the copy from the last save.
+    return <Splash visible error={error ?? "Opening the project\u2026"} />;
   }
 
   const pianoClip = project
