@@ -187,12 +187,12 @@ export default function TrackHeaders({
                 }}
                 title={
                   track.show_automation
-                    ? "Hide the volume automation lane"
-                    : "Show the volume automation lane"
+                    ? "Hide this track's automation lane"
+                    : "Show this track's automation lane"
                 }
                 aria-label="Automation lane"
               >
-                A
+                AUTO
               </button>
               <button
                 className={`fx${track.fx.length > 0 ? " on" : ""}`}

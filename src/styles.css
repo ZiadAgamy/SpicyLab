@@ -567,6 +567,17 @@ body.track-dragging {
   background: transparent;
   transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
 }
+.trow .ms button.a {
+  width: auto;
+  padding: 0 5px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+.trow .ms button.a.on {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #1a1918;
+}
 .trow .ms button:hover {
   border-color: var(--line);
   color: var(--txt2);

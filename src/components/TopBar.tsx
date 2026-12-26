@@ -16,7 +16,6 @@ import {
   UploadSimple,
 } from "@phosphor-icons/react";
 import pepper from "../assets/pepper.png";
-import { APP_VERSION } from "../lib/version";
 import type { TransportState } from "../lib/api";
 import { formatDb, formatPosition } from "../lib/api";
 import { stateWeight } from "../lib/icons";
@@ -127,7 +126,6 @@ export default function TopBar({
         <img src={pepper} alt="" />
         <div>
           <div className="bt">SPICYLAB</div>
-          <div className="bv">v{APP_VERSION}</div>
         </div>
       </div>
 
