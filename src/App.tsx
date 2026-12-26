@@ -840,6 +840,33 @@ export default function App() {
     [mutate]
   );
 
+  /** Write a copy of the song with its samples packed inside one file. */
+  const savePackedCopy = useCallback(async () => {
+    const current = projectRef.current;
+    if (!current) return;
+    try {
+      const path = await api.pickProjectFile();
+      if (!path) return;
+      await api.projectSavePacked(path, current);
+      setNotice(`Saved a single-file copy to ${path}`);
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }, []);
+
+  /** Open a project from disk, packed or not. */
+  const openProjectFile = useCallback(async () => {
+    try {
+      const path = await api.pickOpenProject();
+      if (!path) return;
+      const opened = await api.projectOpen(path);
+      setProject(opened);
+      setNotice(`Opened ${opened.name}`);
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }, []);
+
   const openClipMenu = useCallback(
     (clipId: string, trackId: string, x: number, y: number) => {
       setSelectedClip(clipId);
@@ -1371,9 +1398,13 @@ export default function App() {
       label: "File",
       items: [
         { label: "New project", disabled: true, hint: "Not built yet: a new project needs its own save flow" },
-        { label: "Open project", disabled: true, hint: "Not built yet: opening a .spicy file by hand" },
+        { label: "Open project", onSelect: () => void openProjectFile() },
         { label: "Save", onSelect: saveNow, hint: "Save the project to its file" },
-        { label: "Save as", disabled: true, hint: "Not built yet: saving under a new name" },
+        {
+          label: "Save a single-file copy",
+          onSelect: () => void savePackedCopy(),
+          hint: "One .spicy file with the samples inside it",
+        },
         { label: "Import audio", onSelect: importClick, hint: "Bring an audio file in as a clip" },
         { label: "Export mix", onSelect: () => setExportOpen(true), hint: "Render the mix to a file" },
       ],

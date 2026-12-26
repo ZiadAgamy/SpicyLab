@@ -158,6 +158,41 @@ fn project_save_as(path: String, project: Project, state: State<'_, AppState>) -
 }
 
 #[tauri::command]
+fn project_save_packed(
+    path: String,
+    project: Project,
+    state: State<'_, AppState>,
+) -> Result<Project, String> {
+    state.engine()?.save_packed(&path, project)
+}
+
+#[tauri::command]
+fn pick_project_file() -> Result<Option<String>, String> {
+    let picked = rfd::FileDialog::new()
+        .set_title("Save a single-file project")
+        .add_filter("SpicyLab project", &["spicy"])
+        .set_file_name("Song.spicy")
+        .save_file();
+    // The dialog can add its extension to a name that already has one; a file
+    // called song.spicy.spicy is not what anyone typed.
+    Ok(picked.map(|path| {
+        let text = path.display().to_string();
+        text.strip_suffix(".spicy.spicy")
+            .map(|stem| format!("{stem}.spicy"))
+            .unwrap_or(text)
+    }))
+}
+
+#[tauri::command]
+fn pick_open_project() -> Result<Option<String>, String> {
+    let picked = rfd::FileDialog::new()
+        .set_title("Open a SpicyLab project")
+        .add_filter("SpicyLab project", &["spicy"])
+        .pick_file();
+    Ok(picked.map(|path| path.display().to_string()))
+}
+
+#[tauri::command]
 fn project_save(project: Project, state: State<'_, AppState>) -> Result<Project, String> {
     state.engine()?.set_project(project)
 }
@@ -575,6 +610,9 @@ fn main() {
             set_test_tone,
             project_load,
             project_save,
+            project_save_packed,
+            pick_project_file,
+            pick_open_project,
             project_path,
             project_open,
             project_save_as,

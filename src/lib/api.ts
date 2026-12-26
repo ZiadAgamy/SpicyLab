@@ -57,6 +57,10 @@ export const launchOctaveDemo = () => invoke<boolean>("launch_octave_demo");
 // --zoom-demo: wheel over the arrangement on launch, for proofs
 export const launchZoomDemo = () => invoke<boolean>("launch_zoom_demo");
 export const projectOpen = (path: string) => invoke<Project>("project_open", { path });
+export const pickProjectFile = () => invoke<string | null>("pick_project_file");
+export const pickOpenProject = () => invoke<string | null>("pick_open_project");
+export const projectSavePacked = (path: string, project: Project) =>
+  invoke<Project>("project_save_packed", { path, project });
 export const projectSave = (project: Project) => invoke<Project>("project_save", { project });
 export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });
 export const pickAudioFile = () => invoke<string | null>("pick_audio_file");

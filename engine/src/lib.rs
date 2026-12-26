@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 pub mod export;
 pub mod fx;
 pub mod opus_out;
+pub mod pack;
 pub mod project;
 pub mod stretch;
 use project::{Project, Track};
@@ -998,6 +999,24 @@ impl EngineHandle {
         Ok(project)
     }
 
+    /// Write the project and its samples into one file, leaving the open
+    /// project where it is.
+    pub fn save_packed(&self, path: &str, project: Project) -> Result<Project, String> {
+        let mut contents: Vec<(String, Vec<u8>)> = Vec::new();
+        for asset in &project.media {
+            let file = PathBuf::from(&asset.path);
+            match std::fs::read(&file) {
+                Ok(bytes) => contents.push((asset.id.clone(), bytes)),
+                Err(error) => eprintln!(
+                    "spicylab: cannot pack {}: {error}",
+                    file.display()
+                ),
+            }
+        }
+        pack::write(Path::new(path), &project, &contents)?;
+        Ok(project)
+    }
+
     pub fn save_as(&self, path: &str, mut project: Project) -> Result<Project, String> {
         let path = PathBuf::from(path);
         project.name = name_from_path(&path);
@@ -1332,10 +1351,44 @@ pub fn media_dir_for(project_path: &Path) -> PathBuf {
 }
 
 fn read_project(path: &Path) -> Result<Project, String> {
-    let raw = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if pack::is_packed(&bytes) {
+        let (mut project, contents) = pack::read(path)?;
+        // A packed project keeps its samples inside the file; they are written
+        // out to a cache folder so the rest of the engine reads them like any
+        // other sample.
+        let dir = packed_media_dir(path);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("cannot unpack into {}: {e}", dir.display()))?;
+        for (media_id, data) in contents {
+            let file = dir.join(format!("{media_id}.wav"));
+            std::fs::write(&file, &data)
+                .map_err(|e| format!("cannot unpack {}: {e}", file.display()))?;
+            if let Some(asset) = project.media.iter_mut().find(|item| item.id == media_id) {
+                asset.path = file.display().to_string();
+                asset.relative_path = String::new();
+                asset.missing = false;
+                asset.byte_size = data.len() as u64;
+            }
+        }
+        return Ok(project);
+    }
+    let raw = String::from_utf8(bytes)
+        .map_err(|_| format!("{} is not a SpicyLab project", path.display()))?;
     serde_json::from_str::<Project>(&raw)
         .map_err(|e| format!("{} is not a SpicyLab project: {e}", path.display()))
+}
+
+/// Where a packed project's samples are unpacked: one folder per file, named
+/// after the path so two packed projects never share a sample folder.
+fn packed_media_dir(project_path: &Path) -> PathBuf {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in project_path.to_string_lossy().bytes() {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    std::env::temp_dir().join(format!("spicylab-packed-{hash:016x}"))
 }
 
 /// Turn the stored relative paths into absolute ones and check every sample
