@@ -160,6 +160,12 @@ export default function App() {
   /** The sample the clip editor is working on, when one was clicked. */
   const [browserPick, setBrowserPick] = useState<api.SampleEntry | null>(null);
   const [dockTab, setDockTab] = useState<DockTab>("mixer");
+  // The bottom panel slides away and comes back on the tab it was left on.
+  const [dockOpen, setDockOpen] = useState(true);
+  const openDock = (tab: DockTab) => {
+    setDockTab(tab);
+    setDockOpen(true);
+  };
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
   const [pxPerBeat, setPxPerBeat] = useState(16);
@@ -967,7 +973,7 @@ export default function App() {
       mutate((prev) => ({ ...prev, clips: [...prev.clips, clip] }));
       setSelectedTrack(trackId);
       setSelectedClip(clip.id);
-      setDockTab("piano");
+      openDock("piano");
       flashNotice("New MIDI clip: click the piano roll grid to write notes");
     },
     [mutate, snap, flashNotice]
@@ -1872,10 +1878,10 @@ export default function App() {
     {
       label: "View",
       items: [
-        { label: "Mixer", onSelect: () => setDockTab("mixer") },
-        { label: "Instrument", onSelect: () => setDockTab("keys") },
-        { label: "Piano roll", onSelect: () => setDockTab("piano") },
-        { label: "Browser", onSelect: () => setDockTab("browser") },
+        { label: "Mixer", onSelect: () => openDock("mixer") },
+        { label: "Instrument", onSelect: () => openDock("keys") },
+        { label: "Piano roll", onSelect: () => openDock("piano") },
+        { label: "Browser", onSelect: () => openDock("browser") },
         { label: "Zoom in", onSelect: () => setPxPerBeat(Math.min(120, pxPerBeat * 1.3)) },
         { label: "Zoom out", onSelect: () => setPxPerBeat(Math.max(8, pxPerBeat / 1.3)) },
       ],
@@ -2148,7 +2154,9 @@ export default function App() {
         meters={meters}
         masterDb={masterDb}
         tab={dockTab}
-        onTab={setDockTab}
+        open={dockOpen}
+        onToggleOpen={() => setDockOpen((value) => !value)}
+        onTab={openDock}
         pianoClip={pianoClip}
         pianoTrack={pianoTrack}
         playheadBeat={transport?.beats ?? 0}
@@ -2190,7 +2198,7 @@ export default function App() {
           // A channel with a plugin opens its panel; an empty one sends you to
           // the browser to pick something.
           if (loaded) setVstTarget(target);
-          else setDockTab("browser");
+          else openDock("browser");
         }}
         onAddPlugin={addPluginTo}
         onLoadSample={loadSample}

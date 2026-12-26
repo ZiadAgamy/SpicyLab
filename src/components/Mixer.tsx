@@ -28,6 +28,9 @@ type Props = {
   masterDb: number;
   tab: DockTab;
   onTab: (tab: DockTab) => void;
+  /** Whether the dock is showing. It slides down out of view when it is not. */
+  open: boolean;
+  onToggleOpen: () => void;
   /** The MIDI clip the piano roll is editing, when one is selected. */
   pianoClip: Clip | null;
   pianoTrack: Track | null;
@@ -128,6 +131,8 @@ export default function Mixer({
   masterDb,
   tab,
   onTab,
+  open,
+  onToggleOpen,
   pianoClip,
   pianoTrack,
   playheadBeat,
@@ -181,10 +186,23 @@ export default function Mixer({
       .catch(() => undefined);
   }, [instrument]);
 
+  // The dock keeps its full height while it slides, so its contents move down
+  // out of view instead of being squashed on the way.
+  const dockHeight = tab === "piano" || tab === "browser" ? 366 : 272;
+
   return (
+    <div className="dock-wrap">
     <section
-      className={`dock${tab === "piano" || tab === "browser" ? " dock-tall" : ""}`}
+      className={`dock${open ? "" : " dock-shut"}`}
+      style={{ height: open ? dockHeight : 0 }}
     >
+      <div
+        className="dock-slide"
+        style={{
+          height: dockHeight,
+          transform: open ? "translateY(0px)" : `translateY(${dockHeight}px)`,
+        }}
+      >
       <div className="dhead">
         <button
           className={`dock-tab${tab === "mixer" ? " on" : ""}`}
@@ -227,6 +245,13 @@ export default function Mixer({
           {project.tracks.length} track{project.tracks.length === 1 ? "" : "s"} · master{" "}
           {gainToDb(project.master_gain)} dB
         </span>
+        <button
+          className="dock-collapse"
+          onClick={onToggleOpen}
+          title="Hide the bottom panel"
+        >
+          <span className="dock-chev" />
+        </button>
       </div>
 
       <div className="dbody">
@@ -546,6 +571,17 @@ export default function Mixer({
           </div>
         )}
       </div>
+      </div>
     </section>
+    {!open && (
+      <button
+        className="dock-restore"
+        onClick={onToggleOpen}
+        title="Show the bottom panel"
+      >
+        <span className="dock-chev up" />
+      </button>
+    )}
+    </div>
   );
 }

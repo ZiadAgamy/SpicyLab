@@ -3667,3 +3667,73 @@ select,
   white-space: nowrap;
   min-width: 0;
 }
+
+/* --- the bottom panel slides away and back ------------------------------- */
+.dock-wrap {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+.dock-wrap .dock {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: hidden;
+  transition: height 210ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.dock-wrap .dock.dock-shut {
+  border-top-color: transparent;
+}
+.dock-slide {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  transition: transform 210ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.dock-collapse {
+  margin-left: 14px;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--txt3);
+  transition: color 90ms ease-out, border-color 90ms ease-out;
+}
+.dock-collapse:hover {
+  color: var(--bone);
+  border-color: var(--txt3);
+}
+.dock-chev {
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid currentColor;
+  transition: transform 200ms ease-out;
+}
+.dock-chev.up {
+  transform: rotate(180deg);
+}
+.dock-restore {
+  position: fixed;
+  right: 12px;
+  bottom: 30px;
+  width: 36px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  color: var(--txt3);
+  z-index: 6;
+}
+.dock-restore:hover {
+  color: var(--bone);
+  border-color: var(--txt3);
+}
