@@ -3357,3 +3357,168 @@ select,
   border-color: var(--red);
   background: var(--st-sel-fill);
 }
+
+/* ================= menu bar, three shapes ================= */
+/* The top bar paints above the arrangement, so a dropdown under it is never
+   covered by the toolbar or a lane. */
+.top {
+  position: relative;
+  z-index: 30;
+}
+/* In the spelled-out shape the six tabs take the room the project block had,
+   so the name and the saved time step aside and everything else stays on
+   screen at 1280. */
+.top.tabs .proj {
+  display: none;
+}
+.menustrip {
+  position: relative;
+  z-index: 25;
+}
+/* Option 2: the six names spelled out in the top bar as metal tabs. */
+.menutabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  flex: 0 0 auto;
+  height: 34px;
+  border: 1px solid var(--line2);
+  background: #171614;
+}
+.menutab-wrap {
+  position: relative;
+  display: flex;
+}
+.menutab {
+  height: 100%;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line2);
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--txt2);
+  cursor: pointer;
+}
+.menutab-wrap:last-child .menutab {
+  border-right: 0;
+}
+.menutab:hover {
+  color: var(--bone);
+  background: #201e1c;
+}
+.menutab.on {
+  color: var(--txt);
+  background: #26231f;
+  box-shadow: inset 0 -2px 0 var(--red);
+}
+
+/* Option 3: the command strip under the transport. */
+.menustrip {
+  flex: 0 0 34px;
+  height: 34px;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.menu-group {
+  position: relative;
+  display: flex;
+}
+.menu-group-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 9px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line2);
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--txt2);
+  cursor: pointer;
+}
+.menu-group-btn:hover {
+  color: var(--bone);
+  background: #201e1c;
+}
+.menu-group-btn.on {
+  color: var(--txt);
+  background: #26231f;
+  box-shadow: inset 0 -2px 0 var(--red);
+}
+.menu-strip-note {
+  margin-left: auto;
+  align-self: center;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--txt3);
+}
+
+/* The list either shape opens. */
+.menupanel {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 60;
+  min-width: 208px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55);
+}
+.menupanel.wide {
+  min-width: 268px;
+}
+.menupanel-title {
+  padding: 3px 7px 5px;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--txt3);
+  border-bottom: 1px solid var(--line2);
+  margin-bottom: 3px;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 24px;
+  padding: 0 7px;
+  background: transparent;
+  border: 0;
+  color: var(--txt2);
+  font: 12px var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:hover:not(:disabled) {
+  background: var(--st-sel-fill);
+  color: var(--txt);
+}
+.menu-item:disabled {
+  color: var(--disabled);
+  cursor: default;
+}
+.menu-item-label {
+  flex: 1 1 auto;
+}
+.menu-keys {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--txt3);
+}

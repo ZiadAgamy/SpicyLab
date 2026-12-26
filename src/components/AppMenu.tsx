@@ -9,6 +9,8 @@ export type MenuItem = {
   disabled?: boolean;
   /** Why it is greyed out, shown on hover. */
   hint?: string;
+  /** The shortcut that does the same thing, shown beside the item. */
+  keys?: string;
 };
 
 export type MenuGroup = {

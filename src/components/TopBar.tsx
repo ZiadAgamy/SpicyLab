@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import AppMenu, { type MenuGroup } from "./AppMenu";
+import { MenuTabs } from "./MenuBar";
+import type { MenuBarStyle } from "./MenuBar";
 import {
   Export,
   ArrowUUpLeft,
@@ -43,6 +45,8 @@ type Props = {
   canRecord: boolean;
   recordHint: string;
   menu: MenuGroup[];
+  /** Which of the three menu-bar shapes is in use. */
+  menuStyle: MenuBarStyle;
   busy: boolean;
 };
 
@@ -90,6 +94,7 @@ export default function TopBar({
   canRecord,
   recordHint,
   menu,
+  menuStyle,
   busy,
 }: Props) {
   const [tempoText, setTempoText] = useState("120.0");
@@ -117,7 +122,7 @@ export default function TopBar({
   const tick = position.slice(position.lastIndexOf("."));
 
   return (
-    <header className="top">
+    <header className={`top${menuStyle === "bar" ? " tabs" : ""}`}>
       <div className="brand">
         <img src={pepper} alt="" />
         <div>
@@ -127,6 +132,8 @@ export default function TopBar({
       </div>
 
       <div className="vr" />
+
+      {menuStyle === "bar" && <MenuTabs groups={menu} />}
 
       <div className="counter">
         <span className="lb">BAR · BEAT · TICK</span>
@@ -252,19 +259,24 @@ export default function TopBar({
           <span className="lb2">PEAK</span>
           <span className="db num">{formatDb(meterDb).replace(" dB", "")}</span>
         </div>
-        <button className="abtn" onClick={onExport} disabled={busy} title="Export the mix to an audio file">
+        <button
+          className="abtn"
+          onClick={onExport}
+          disabled={busy}
+          title="Export the mix to an audio file"
+        >
           <Export size={12} weight="regular" />
-          <span>EXPORT</span>
+          {menuStyle !== "bar" && <span>EXPORT</span>}
         </button>
         <button className="abtn" onClick={onImport} disabled={busy} title="Import an audio file">
           <UploadSimple size={12} weight="regular" />
-          <span>IMPORT</span>
+          {menuStyle !== "bar" && <span>IMPORT</span>}
         </button>
         <button className="abtn acc" onClick={onSave} title="Save the project to its file">
           <FloppyDisk size={12} weight="regular" />
-          <span>SAVE</span>
+          {menuStyle !== "bar" && <span>SAVE</span>}
         </button>
-        <AppMenu groups={menu} />
+        {menuStyle === "sheet" && <AppMenu groups={menu} />}
       </div>
     </header>
   );

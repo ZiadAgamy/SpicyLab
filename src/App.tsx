@@ -34,6 +34,8 @@ import ColorPalette from "./components/ColorPalette";
 import type { ApplyTarget } from "./components/ClipEditor";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
+import { MENU_STYLES, MenuStrip } from "./components/MenuBar";
+import type { MenuBarStyle } from "./components/MenuBar";
 import ContextMenu from "./components/ContextMenu";
 import type { MenuItem } from "./components/ContextMenu";
 import Mixer from "./components/Mixer";
@@ -98,6 +100,24 @@ export default function App() {
     }
   });
   const [exportOpen, setExportOpen] = useState(false);
+  // Which of the three menu-bar shapes is in use. Remembered per machine, like
+  // the setup flag, so it comes back the way he left it.
+  const [menuStyle, setMenuStyle] = useState<MenuBarStyle>(() => {
+    try {
+      const saved = localStorage.getItem("spicylab.menubar");
+      return saved === "bar" || saved === "strip" ? saved : "sheet";
+    } catch {
+      return "sheet";
+    }
+  });
+  const chooseMenuStyle = useCallback((style: MenuBarStyle) => {
+    setMenuStyle(style);
+    try {
+      localStorage.setItem("spicylab.menubar", style);
+    } catch {
+      // a webview without storage keeps the choice for this session only
+    }
+  }, []);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
   /** The sample the clip editor is working on, when one was clicked. */
@@ -1588,12 +1608,12 @@ export default function App() {
     {
       label: "Edit",
       items: [
-        { label: "Undo", onSelect: undo },
-        { label: "Redo", onSelect: redo },
+        { label: "Undo", onSelect: undo, keys: "Ctrl+Z" },
+        { label: "Redo", onSelect: redo, keys: "Ctrl+Shift+Z" },
         { label: "Cut", onSelect: () => { copyClip(); deleteClip(); }, disabled: !selectedClip, hint: "Copy the clip and remove it" },
         { label: "Copy", onSelect: copyClip, disabled: !selectedClip },
         { label: "Paste", onSelect: pasteClip, disabled: !clipboard.current },
-        { label: "Delete", onSelect: deleteClip, disabled: !selectedClip },
+        { label: "Delete", onSelect: deleteClip, disabled: !selectedClip, keys: "Del" },
         { label: "Select all", disabled: true, hint: "Not built yet: multi-clip selection" },
       ],
     },
@@ -1625,6 +1645,11 @@ export default function App() {
         { label: "Buffer size", disabled: true, hint: "Not built yet: settings panel" },
         { label: "Mic input", onSelect: () => setSettingsOpen(true) },
         { label: "Metronome", onSelect: () => void setMetronome(!(transport?.metronome ?? false)) },
+        ...MENU_STYLES.map((style) => ({
+          label: `${menuStyle === style.value ? "✓ " : ""}Menu bar: ${style.label}`,
+          onSelect: () => chooseMenuStyle(style.value),
+          hint: style.hint,
+        })),
         { label: "Tempo", disabled: true, hint: "Set it from the counter in the top bar" },
       ],
     },
@@ -1693,7 +1718,9 @@ export default function App() {
                 : `Record onto the armed track (${input.device})`
         }
         busy={busy}
+        menuStyle={menuStyle}
       />
+      {menuStyle === "strip" && <MenuStrip groups={appMenu} />}
       {menu && (
         <ContextMenu
           x={menu.x}
