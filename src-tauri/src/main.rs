@@ -255,6 +255,64 @@ fn project_save(project: Project, state: State<'_, AppState>) -> Result<Project,
     state.engine()?.set_project(project)
 }
 
+#[derive(serde::Serialize)]
+struct SampleEntry {
+    pack: String,
+    name: String,
+    path: String,
+    bytes: u64,
+}
+
+/// Where the shipped samples live: beside the executable in a packaged build,
+/// or the repo's `samples` folder while working from a checkout.
+fn samples_root() -> Option<std::path::PathBuf> {
+    if let Ok(dir) = std::env::var("SPICYLAB_SAMPLES") {
+        let path = std::path::PathBuf::from(dir);
+        if path.is_dir() {
+            return Some(path);
+        }
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.to_path_buf();
+    for candidate in [dir.join("samples"), dir.join("../samples"), dir.join("../../samples")] {
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Every WAV in every pack folder under the samples root. The browser shows
+/// exactly this list, so a sample on disk is a sample in the shelf.
+#[tauri::command]
+fn list_samples() -> Result<Vec<SampleEntry>, String> {
+    let root = samples_root().ok_or_else(|| "no samples folder beside the app".to_string())?;
+    let mut out = Vec::new();
+    for pack in std::fs::read_dir(&root).map_err(|e| e.to_string())? {
+        let pack = pack.map_err(|e| e.to_string())?;
+        if !pack.path().is_dir() {
+            continue;
+        }
+        let pack_name = pack.file_name().to_string_lossy().to_string();
+        for file in std::fs::read_dir(pack.path()).map_err(|e| e.to_string())? {
+            let file = file.map_err(|e| e.to_string())?;
+            let name = file.file_name().to_string_lossy().to_string();
+            if !name.to_lowercase().ends_with(".wav") {
+                continue;
+            }
+            let bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
+            out.push(SampleEntry {
+                pack: pack_name.clone(),
+                name,
+                path: file.path().display().to_string(),
+                bytes,
+            });
+        }
+    }
+    out.sort_by(|a, b| (&a.pack, &a.name).cmp(&(&b.pack, &b.name)));
+    Ok(out)
+}
+
 #[tauri::command]
 fn import_audio(path: String, state: State<'_, AppState>) -> Result<MediaAsset, String> {
     state.engine()?.import_audio(&path)
@@ -676,6 +734,7 @@ fn main() {
             project_open,
             project_save_as,
             import_audio,
+            list_samples,
             pick_audio_file,
             pick_export_path,
             export_audio,

@@ -63,6 +63,10 @@ export const projectSavePacked = (path: string, project: Project) =>
   invoke<Project>("project_save_packed", { path, project });
 export const projectSave = (project: Project) => invoke<Project>("project_save", { project });
 export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });
+
+/** A sample file that ships with the app, read from the samples folder. */
+export type SampleEntry = { pack: string; name: string; path: string; bytes: number };
+export const listSamples = () => invoke<SampleEntry[]>("list_samples");
 export const pickAudioFile = () => invoke<string | null>("pick_audio_file");
 export const pickExportPath = (format: string) =>
   invoke<string | null>("pick_export_path", { format });

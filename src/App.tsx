@@ -1686,6 +1686,9 @@ export default function App() {
         onSelectTrack={setSelectedTrack}
         onUpdateTrack={updateTrack}
         onMasterGain={setMasterGain}
+        onSample={(path) => {
+          void importPath(path);
+        }}
         onFx={(target) => setFxTarget(target)}
         onRemoveVst={(target) => {
           api.vstRemove(target).catch(() => undefined);

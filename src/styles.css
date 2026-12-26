@@ -3045,3 +3045,96 @@ select,
   font-size: 10px;
   letter-spacing: 0.08em;
 }
+
+/* Two shelves in one dock: the plugins and the sample packs. Let the whole
+   browser scroll instead of squeezing one of the lists down to nothing. */
+.browser {
+  overflow-y: auto;
+}
+.browser-list {
+  flex: 0 0 auto;
+  overflow-y: visible;
+  min-height: auto;
+}
+
+/* The browser: two shelves on the left, the preview panel on the right. */
+.browser {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 10px;
+  overflow: hidden;
+}
+.browser-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.browser-preview {
+  flex: 0 0 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line2);
+  background: var(--tracks-bg);
+  min-height: 0;
+}
+.preview-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--txt);
+}
+.preview-wave {
+  width: 100%;
+  height: 96px;
+  display: block;
+  border: 1px solid var(--line2);
+  background: #131211;
+}
+.preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--txt3);
+}
+.preview-buttons {
+  display: flex;
+  gap: 6px;
+}
+.sample-row {
+  display: grid;
+  grid-template-columns: 18px 1fr 130px 60px 26px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--line2);
+  background: transparent;
+  color: var(--txt2);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.sample-row.on {
+  background: rgba(217, 56, 47, 0.12);
+  color: var(--txt);
+}
+.sample-add {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  background: transparent;
+  border: 1px solid var(--line2);
+  color: var(--txt3);
+  cursor: pointer;
+}
+.sample-add:hover {
+  color: var(--txt);
+  border-color: #4a4741;
+}

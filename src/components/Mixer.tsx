@@ -37,6 +37,8 @@ type Props = {
   onVst: (target: string) => void;
   /** Put a plugin from the browser on a channel. */
   onAddPlugin: (channel: string, plugin: api.VstInfo) => void;
+  /** Put a sample from the browser on the timeline. */
+  onSample: (path: string) => void;
   /** Take the plugin off a channel. */
   onRemoveVst: (target: string) => void;
   onLoadSample: (trackId: string) => void;
@@ -115,6 +117,7 @@ export default function Mixer({
   onFx,
   onVst,
   onAddPlugin,
+  onSample,
   onRemoveVst,
   onLoadSample,
   onNoteOn,
@@ -188,7 +191,9 @@ export default function Mixer({
       </div>
 
       <div className="dbody">
-        {tab === "browser" && <Browser selectedTrack={selected} onAdd={onAddPlugin} />}
+        {tab === "browser" && (
+          <Browser selectedTrack={selected} onAdd={onAddPlugin} onSample={onSample} />
+        )}
         {tab === "keys" && instrument && (
           <div className="dbody-keys">
             <InstrumentPanel
