@@ -1908,12 +1908,12 @@ export default function App() {
         menu={appMenu}
         onRecord={onRecord}
         recording={recording}
-        canRecord={recording || Boolean(input)}
+        canRecord={!busy}
         recordHint={
           recording
             ? "Stop recording and put the take on the track"
             : !input
-              ? "Record: this machine has no capture device"
+              ? "Record: no capture device yet, and pressing it looks for one again"
               : armed
                 ? `Record onto the armed track (${input.device})`
                 : `Record: starts on the selected audio track (${input.device})`
