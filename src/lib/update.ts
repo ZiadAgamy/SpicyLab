@@ -2,6 +2,10 @@ import { APP_VERSION } from "./version";
 
 /** Where the app looks for the published version. Plain HTTPS, read only. */
 export const UPDATE_MANIFEST =
+  "https://raw.githubusercontent.com/ZiadAgamy/spicylab/main/version.json";
+
+/** Kept as a second place to look, so one unreachable host is not an outage. */
+export const UPDATE_MANIFEST_FALLBACK =
   "https://gist.githubusercontent.com/ZiadAgamy/8a4bb5f95e46f4a2c500be22345e22f9/raw/update.json";
 
 export type UpdateManifest = {
@@ -41,11 +45,22 @@ export async function checkForUpdate(timeoutMs = 5000): Promise<UpdateManifest |
   const stop = new AbortController();
   const timer = window.setTimeout(() => stop.abort(), timeoutMs);
   try {
-    const response = await fetch(`${UPDATE_MANIFEST}?t=${Date.now()}`, {
-      signal: stop.signal,
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
+    let response: Response | null = null;
+    for (const url of [UPDATE_MANIFEST, UPDATE_MANIFEST_FALLBACK]) {
+      try {
+        const attempt = await fetch(`${url}?t=${Date.now()}`, {
+          signal: stop.signal,
+          cache: "no-store",
+        });
+        if (attempt.ok) {
+          response = attempt;
+          break;
+        }
+      } catch {
+        // try the next place
+      }
+    }
+    if (!response) return null;
     const body = (await response.json()) as UpdateManifest;
     if (!body || typeof body.version !== "string") return null;
     if (!isNewer(body.version)) return null;
