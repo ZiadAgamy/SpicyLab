@@ -567,7 +567,11 @@ fn export_stems(
     if written.is_empty() {
         return Err("Nothing to export: every track came out silent.".to_string());
     }
-    let mut message = format!("{} stems written beside the mix", written.len());
+    let mut message = format!(
+        "the mix and {} {}",
+        written.len(),
+        if written.len() == 1 { "stem" } else { "stems" }
+    );
     if !silent.is_empty() {
         message.push_str(&format!(" · silent: {}", silent.join(", ")));
     }
