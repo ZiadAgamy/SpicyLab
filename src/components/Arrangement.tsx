@@ -576,6 +576,7 @@ export default function Arrangement({
                       className="auto-tabs"
                       onPointerDown={(event) => event.stopPropagation()}
                     >
+                      <span className="auto-tabs-label">Automation</span>
                       {(["gain", "attack", "release"] as AutoParam[]).map((param) => (
                         <button
                           key={param}
