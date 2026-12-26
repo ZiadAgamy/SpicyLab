@@ -26,6 +26,8 @@ export type TransportState = {
   tempo: number;
   test_tone: boolean;
   metronome: boolean;
+  /** Beats left in a count-in before recording, 0 when none is running. */
+  counting_in: number;
 };
 
 export const engineStatus = () => invoke<EngineStatus>("engine_status");
@@ -151,7 +153,9 @@ export const listInputDevices = () => invoke<string[]>("list_input_devices");
 /** Switch the capture device. null means the system default. */
 export const setInputDevice = (name: string | null) =>
   invoke<InputInfo | null>("set_input_device", { name });
-export const recordStart = (trackId: string) => invoke<void>("record_start", { trackId });
+export const recordStart = (trackId: string, countInBars = 0) =>
+  invoke<void>("record_start", { trackId, countInBars });
+export const cancelCountIn = () => invoke<void>("cancel_count_in");
 export const recordStop = () => invoke<RecordedTake>("record_stop");
 export const noteOn = (trackId: string, note: number) =>
   invoke<void>("note_on", { trackId, note });

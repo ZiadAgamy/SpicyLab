@@ -105,8 +105,20 @@ fn set_input_device(
 }
 
 #[tauri::command]
-fn record_start(track_id: String, state: State<'_, AppState>) -> Result<(), String> {
-    state.engine()?.record_start(&track_id)
+fn record_start(
+    track_id: String,
+    count_in_bars: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .engine()?
+        .record_start(&track_id, count_in_bars.unwrap_or(0))
+}
+
+#[tauri::command]
+fn cancel_count_in(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.cancel_count_in();
+    Ok(())
 }
 
 #[tauri::command]
@@ -976,6 +988,7 @@ fn main() {
             set_input_device,
             record_start,
             record_stop,
+            cancel_count_in,
             note_on,
             note_off,
             set_master_gain,

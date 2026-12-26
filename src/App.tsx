@@ -219,6 +219,13 @@ export default function App() {
   const [metronome, setMetronome] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  // Bars of click before capture starts: 0, 1 or 2. Remembered between runs.
+  const [countIn, setCountIn] = useState(() => {
+    const stored = window.localStorage.getItem("spicylab.countin");
+    const bars = stored === null ? 1 : Number(stored);
+    return Number.isFinite(bars) && bars >= 0 && bars <= 2 ? bars : 1;
+  });
+  const countingIn = transport?.counting_in ?? 0;
   const [input, setInput] = useState<api.InputInfo | null>(null);
   const history = useRef(new History<Project>());
   const clipboard = useRef<Clip | null>(null);
@@ -642,6 +649,12 @@ export default function App() {
   }, [mutate]);
 
   const onRecord = useCallback(async () => {
+    if (countingIn > 0) {
+      await api.cancelCountIn().catch(() => undefined);
+      setRecording(false);
+      flashNotice("Count-in cancelled, nothing was recorded");
+      return;
+    }
     if (recording) {
       await finishRecording();
       return;
@@ -682,16 +695,18 @@ export default function App() {
     const onto = target;
     setArmed(onto.id);
     try {
-      await api.recordStart(onto.id);
+      await api.recordStart(onto.id, countIn);
       setRecording(true);
       setError(null);
       flashNotice(
-        `Recording onto ${onto.name}${added ? ", a new audio track" : ""}: press record again or stop to finish the take`
+        countIn > 0
+          ? `${countIn} bar${countIn > 1 ? "s" : ""} of count-in, then recording onto ${onto.name}${added ? ", a new audio track" : ""}: press record again to cancel the count-in`
+          : `Recording onto ${onto.name}${added ? ", a new audio track" : ""}: press record again or stop to finish the take`
       );
     } catch (e) {
       setError(String(e));
     }
-  }, [recording, armed, finishRecording, input, selectedTrack, mutate, flashNotice]);
+  }, [recording, countingIn, countIn, armed, finishRecording, input, selectedTrack, mutate, flashNotice]);
 
   const noteOn = useCallback((trackId: string, note: number) => {
     void api.noteOn(trackId, note).catch(() => undefined);
@@ -2067,9 +2082,17 @@ export default function App() {
         menu={appMenu}
         onRecord={onRecord}
         recording={recording}
+        countingIn={countingIn}
+        countIn={countIn}
+        onCountIn={(bars) => {
+          setCountIn(bars);
+          window.localStorage.setItem("spicylab.countin", String(bars));
+        }}
         canRecord={!busy}
         recordHint={
-          recording
+          countingIn > 0
+            ? `Counting in: ${countingIn} beat${countingIn > 1 ? "s" : ""} left, then recording starts. Press again to cancel.`
+            : recording
             ? "Stop recording and put the take on the track"
             : !input
               ? "Record: no capture device yet, and pressing it looks for one again"

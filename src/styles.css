@@ -3932,3 +3932,31 @@ select,
 .r-loop.on {
   background: rgba(217, 56, 47, 0.24);
 }
+
+/* Count-in: the selector beside record and the beats-left badge. */
+.tb.cin {
+  width: auto;
+  padding: 0 7px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--txt3);
+}
+.tb.cin.active {
+  color: var(--bone);
+  border-color: #4a4640;
+}
+.cin-count {
+  min-width: 15px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--red);
+  animation: cinpulse 0.5s steps(2, end) infinite;
+}
+@keyframes cinpulse {
+  50% {
+    opacity: 0.35;
+  }
+}

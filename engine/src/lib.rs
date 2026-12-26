@@ -68,6 +68,8 @@ pub struct TransportState {
     pub tempo: f64,
     pub test_tone: bool,
     pub metronome: bool,
+    /// Beats left in a count-in, 0 when none is running.
+    pub counting_in: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -469,6 +471,10 @@ struct Shared {
     notes: Mutex<Vec<NoteEvent>>,
     project_path: Mutex<PathBuf>,
     metronome: AtomicBool,
+    /// Count-in before capture: frames left, frames total, and whether it runs.
+    count_in_left: AtomicU64,
+    count_in_len: AtomicU64,
+    count_in_active: AtomicBool,
     /// The loop region: when it is on, the playhead runs from `loop_start` and
     /// wraps back there every time it reaches `loop_end`.
     loop_on: AtomicBool,
@@ -514,6 +520,9 @@ impl Shared {
             notes: Mutex::new(Vec::new()),
             project_path: Mutex::new(default_project_path()),
             metronome: AtomicBool::new(false),
+            count_in_left: AtomicU64::new(0),
+            count_in_len: AtomicU64::new(0),
+            count_in_active: AtomicBool::new(false),
             loop_on: AtomicBool::new(false),
             loop_start_bits: AtomicU64::new(0.0f64.to_bits()),
             loop_end_bits: AtomicU64::new(0.0f64.to_bits()),
@@ -649,6 +658,9 @@ impl Engine {
             notes: Mutex::new(Vec::new()),
             project_path: Mutex::new(default_project_path()),
             metronome: AtomicBool::new(false),
+            count_in_left: AtomicU64::new(0),
+            count_in_len: AtomicU64::new(0),
+            count_in_active: AtomicBool::new(false),
             loop_on: AtomicBool::new(false),
             loop_start_bits: AtomicU64::new(0.0f64.to_bits()),
             loop_end_bits: AtomicU64::new(0.0f64.to_bits()),
@@ -794,6 +806,10 @@ impl EngineHandle {
     }
 
     pub fn stop(&self) {
+        if self.shared.count_in_active.load(Ordering::Relaxed) {
+            self.cancel_count_in();
+            return;
+        }
         self.shared.playing.store(false, Ordering::Relaxed);
         // release any held notes
         if let Ok(mut notes) = self.shared.notes.lock() {
@@ -914,22 +930,51 @@ impl EngineHandle {
             .map_err(|_| "the capture thread has stopped".to_string())
     }
 
-    /// Arm and start recording onto a track. The transport starts too.
-    pub fn record_start(&self, track_id: &str) -> Result<(), String> {
+    /// Arm and start recording onto a track. With `count_in_bars` above zero
+    /// the click runs for that many bars first, the transport stays parked at
+    /// the playhead, and capture plus the clock start on the bar after it, so
+    /// the take still begins where the playhead was.
+    pub fn record_start(&self, track_id: &str, count_in_bars: u32) -> Result<(), String> {
         if self.input_info().is_none() {
             return Err(
                 "no capture device: recording needs a microphone or line input".to_string(),
             );
         }
-        if self.shared.recording.load(Ordering::Relaxed) {
+        if self.shared.recording.load(Ordering::Relaxed)
+            || self.shared.count_in_active.load(Ordering::Relaxed)
+        {
             return Err("already recording".to_string());
         }
         self.shared.rec.lock().unwrap().clear();
         self.shared.rec_frames.store(0, Ordering::Relaxed);
         *self.shared.rec_track.lock().unwrap() = Some(track_id.to_string());
+        let bars = count_in_bars.min(8) as f64;
+        if bars > 0.0 {
+            let bpm = self.shared.clock.lock().unwrap().bpm;
+            let sr = self.status.sample_rate as f64;
+            let frames = (bars * BEATS_PER_BAR * 60.0 / bpm * sr).round().max(1.0) as u64;
+            self.shared.playing.store(false, Ordering::Relaxed);
+            self.shared.recording.store(false, Ordering::Relaxed);
+            self.shared.count_in_len.store(frames, Ordering::Relaxed);
+            self.shared.count_in_left.store(frames, Ordering::Relaxed);
+            self.shared.count_in_active.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
         self.shared.recording.store(true, Ordering::Relaxed);
         self.play();
         Ok(())
+    }
+
+    /// Drop a count-in that has not finished and disarm the track again.
+    pub fn cancel_count_in(&self) {
+        self.shared.count_in_active.store(false, Ordering::Relaxed);
+        self.shared.count_in_left.store(0, Ordering::Relaxed);
+        self.shared.count_in_len.store(0, Ordering::Relaxed);
+        self.shared.recording.store(false, Ordering::Relaxed);
+        self.shared.playing.store(false, Ordering::Relaxed);
+        *self.shared.rec_track.lock().unwrap() = None;
+        self.shared.rec.lock().unwrap().clear();
+        self.shared.rec_frames.store(0, Ordering::Relaxed);
     }
 
     /// Stop capturing and hand back the take as a WAV in the temp directory.
@@ -1269,6 +1314,15 @@ impl EngineHandle {
             tempo: bpm,
             test_tone: self.shared.test_tone.load(Ordering::Relaxed),
             metronome: self.shared.metronome.load(Ordering::Relaxed),
+            counting_in: {
+                let left = self.shared.count_in_left.load(Ordering::Relaxed);
+                if self.shared.count_in_active.load(Ordering::Relaxed) && left > 0 {
+                    let per_beat = sr * 60.0 / bpm;
+                    ((left as f64 / per_beat).ceil() as u32).max(1)
+                } else {
+                    0
+                }
+            },
         }
     }
 
@@ -2356,6 +2410,8 @@ where
     let mut click_phase: f32 = 0.0;
     let mut click_step: f32 = 0.0;
     let mut click_amp: f32 = 0.0;
+    // count-in beat the click last fired on
+    let mut count_beat: i64 = i64::MIN;
     let mut last_beat: i64 = i64::MIN;
 
     // master effect chains, one per side, kept across callbacks
@@ -2380,6 +2436,8 @@ where
             };
             let base = state.play_frames.load(Ordering::Relaxed);
             let sec_per_beat = 60.0 / bpm;
+            let count_len = state.count_in_len.load(Ordering::Relaxed);
+            let frames_per_beat = sr as f64 * sec_per_beat;
 
             // Loop region: when the playhead reaches the end, put it back at the
             // start by re-anchoring the clock, so the beat the mixer reads next
@@ -2506,14 +2564,36 @@ where
                         click_amp = if downbeat { 0.3 } else { 0.18 };
                         click_left = (sr * 0.045) as usize;
                     }
-                    if click_left > 0 {
-                        let env = click_left as f32 / (sr * 0.045).max(1.0);
-                        let click = click_phase.sin() * click_amp * env * env;
-                        click_phase += click_step;
-                        click_left -= 1;
-                        l += click;
-                        r += click;
+                }
+                // Count-in: the click runs with the transport parked, and the
+                // capture and the clock start on the beat after the last one.
+                let mut count_left = state.count_in_left.load(Ordering::Relaxed);
+                if count_left > 0 {
+                    let beat =
+                        (count_len.saturating_sub(count_left) as f64 / frames_per_beat) as i64;
+                    if beat != count_beat {
+                        count_beat = beat;
+                        let downbeat = beat.rem_euclid(4) == 0;
+                        click_step = TAU * (if downbeat { 1760.0 } else { 1100.0 }) / sr;
+                        click_phase = 0.0;
+                        click_amp = if downbeat { 0.3 } else { 0.18 };
+                        click_left = (sr * 0.045) as usize;
                     }
+                    count_left -= 1;
+                    state.count_in_left.store(count_left, Ordering::Relaxed);
+                    if count_left == 0 {
+                        state.count_in_active.store(false, Ordering::Relaxed);
+                        state.recording.store(true, Ordering::Relaxed);
+                        state.playing.store(true, Ordering::Relaxed);
+                    }
+                }
+                if click_left > 0 {
+                    let env = click_left as f32 / (sr * 0.045).max(1.0);
+                    let click = click_phase.sin() * click_amp * env * env;
+                    click_phase += click_step;
+                    click_left -= 1;
+                    l += click;
+                    r += click;
                 }
                 if tone {
                     let value = TEST_TONE_AMP * phase.sin();

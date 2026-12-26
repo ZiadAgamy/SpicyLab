@@ -44,6 +44,11 @@ type Props = {
   onSave: () => void;
   onRecord: () => void;
   recording: boolean;
+  /** Beats left in a count-in, 0 when none is running. */
+  countingIn: number;
+  /** Bars of count-in the record button uses: 0, 1 or 2. */
+  countIn: number;
+  onCountIn: (bars: number) => void;
   canRecord: boolean;
   recordHint: string;
   menu: MenuGroup[];
@@ -95,6 +100,9 @@ export default function TopBar({
   onSave,
   onRecord,
   recording,
+  countingIn,
+  countIn,
+  onCountIn,
   canRecord,
   recordHint,
   menu,
@@ -207,9 +215,26 @@ export default function TopBar({
           disabled={!canRecord}
           onClick={onRecord}
           title={recordHint}
-          aria-label={recording ? "Stop recording" : "Record"}
+          aria-label={countingIn > 0 ? "Cancel count-in" : recording ? "Stop recording" : "Record"}
         >
-          <Record size={14} weight={stateWeight(recording)} />
+          <Record size={14} weight={stateWeight(recording || countingIn > 0)} />
+        </button>
+        {countingIn > 0 && (
+          <span className="cin-count" title="Beats left before recording starts">
+            {countingIn}
+          </span>
+        )}
+        <button
+          className={`tb cin${countIn > 0 ? " active" : ""}`}
+          onClick={() => onCountIn((countIn + 1) % 3)}
+          title={
+            countIn > 0
+              ? `Count-in: ${countIn} bar${countIn > 1 ? "s" : ""} of click before recording. Click for the next setting.`
+              : "Count-in off: recording starts the moment you press record. Click for 1 bar."
+          }
+          aria-label={`Count-in: ${countIn === 0 ? "off" : `${countIn} bars`}`}
+        >
+          {countIn === 0 ? "OFF" : `${countIn} BAR`}
         </button>
       </div>
 

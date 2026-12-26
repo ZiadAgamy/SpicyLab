@@ -160,7 +160,9 @@ export default function Arrangement({
   const scroller = useRef<HTMLDivElement | null>(null);
   // The loop region while it is being dragged out on the ruler.
   const [loopDrag, setLoopDrag] = useState<{ start: number; end: number } | null>(null);
-  const loopMark = loopDrag ?? (loop.start !== loop.end ? { start: loop.start, end: loop.end } : null);
+  // The band is drawn while it is being dragged out, and afterwards only when
+  // the loop is actually running, so a remembered region does not look active.
+  const loopMark = loopDrag ?? (loop.on ? { start: loop.start, end: loop.end } : null);
   const lanesRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [drag, setDrag] = useState<{
