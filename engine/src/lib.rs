@@ -963,7 +963,9 @@ impl EngineHandle {
                 }
                 None => {
                     let mut map = self.shared.vst.lock().unwrap();
-                    map.remove(&channel);
+                    if map.remove(&channel).is_some() {
+                        eprintln!("spicylab: project has no plugin on {channel}, dropped it");
+                    }
                 }
             }
         }
@@ -1019,7 +1021,8 @@ impl EngineHandle {
     }
 
     pub fn vst_remove(&self, channel: &str) {
-        self.shared.vst.lock().unwrap().remove(channel);
+        let gone = self.shared.vst.lock().unwrap().remove(channel).is_some();
+        eprintln!("spicylab: engine dropped plugin on {channel}: {gone}");
     }
 
     pub fn vst_info(&self, channel: &str) -> Option<vst::VstInfo> {

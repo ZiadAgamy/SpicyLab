@@ -1666,6 +1666,12 @@ export default function App() {
         onUpdateTrack={updateTrack}
         onMasterGain={setMasterGain}
         onFx={(target) => setFxTarget(target)}
+        onRemoveVst={(target) => {
+          api.vstRemove(target).catch(() => undefined);
+          if (target === "master") mutate((p) => ({ ...p, master_vst: null }));
+          else updateTrack(target, { vst: null });
+          setVstTarget(null);
+        }}
         onVst={(target) => {
           const loaded =
             target === "master"

@@ -2869,3 +2869,22 @@ select,
   flex: 1 1 auto;
   min-width: 120px;
 }
+
+.plugin-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--line2);
+  margin-top: 8px;
+}
+
+.vstx {
+  margin-left: 2px;
+  padding: 1px 4px;
+  font-size: 11px;
+  line-height: 1;
+}
+.vstx:hover {
+  color: #fff;
+  border-color: var(--red);
+}

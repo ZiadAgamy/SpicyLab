@@ -37,6 +37,8 @@ type Props = {
   onVst: (target: string) => void;
   /** Put a plugin from the browser on a channel. */
   onAddPlugin: (channel: string, plugin: api.VstInfo) => void;
+  /** Take the plugin off a channel. */
+  onRemoveVst: (target: string) => void;
   onLoadSample: (trackId: string) => void;
   onNoteOn: (trackId: string, note: number) => void;
   onNoteOff: (trackId: string, note: number) => void;
@@ -113,6 +115,7 @@ export default function Mixer({
   onFx,
   onVst,
   onAddPlugin,
+  onRemoveVst,
   onLoadSample,
   onNoteOn,
   onNoteOff,
@@ -384,6 +387,18 @@ export default function Mixer({
                     >
                       {track.vst ? "VST" : "VST+"}
                     </button>
+                    {track.vst && (
+                      <button
+                        className="fxbtn vstx"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onRemoveVst(track.id);
+                        }}
+                        title={`Take ${track.vst.name} off ${track.name}`}
+                      >
+                        ×
+                      </button>
+                    )}
                     <span className="sdb">{gainToDb(track.gain)} dB</span>
                     <span className="speak">{peakLabel(db)}</span>
                   </div>
@@ -446,6 +461,18 @@ export default function Mixer({
                 >
                   {project.master_vst ? "VST" : "VST+"}
                 </button>
+                {project.master_vst && (
+                  <button
+                    className="fxbtn vstx"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onRemoveVst("master");
+                    }}
+                    title={`Take ${project.master_vst.name} off the master bus`}
+                  >
+                    ×
+                  </button>
+                )}
                 <span className="sdb">{gainToDb(project.master_gain)} dB</span>
                 <span className="speak">2 ch</span>
               </div>

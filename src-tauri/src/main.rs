@@ -130,6 +130,7 @@ fn vst_add(
 
 #[tauri::command]
 fn vst_remove(channel: String, state: State<'_, AppState>) -> Result<(), String> {
+    eprintln!("spicylab: vst_remove called for {channel}");
     state.engine()?.vst_remove(&channel);
     Ok(())
 }

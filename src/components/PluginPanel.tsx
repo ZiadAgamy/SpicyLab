@@ -91,6 +91,15 @@ export default function PluginPanel({ channel, title, plugin, onClose, onBypass,
         </div>
 
         <div className="modal-body">
+          <div className="plugin-foot">
+            <button
+              className="abtn plugin-remove"
+              onClick={onRemove}
+              title="Take this plugin off the channel"
+            >
+              Remove plugin
+            </button>
+          </div>
           {params.length === 0 && <p className="modal-text">This plugin reports no parameters.</p>}
           {params.length > 0 && visible.length === 0 && (
             <p className="modal-text">No parameter matches “{query}”.</p>
@@ -136,6 +145,7 @@ export default function PluginPanel({ channel, title, plugin, onClose, onBypass,
               Showing the first {LIMIT} of {shown.length} matches. Type in the filter to narrow it.
             </p>
           )}
+
         </div>
       </div>
     </div>
