@@ -409,11 +409,28 @@ export default function App() {
   );
 
   // Capture device for the record control: null means this machine has none.
+  // The device can take a moment to appear while the engine starts, so a
+  // missing one is asked for again before the record button stays dark.
   useEffect(() => {
-    void api
-      .inputInfo()
-      .then(setInput)
-      .catch(() => setInput(null));
+    let alive = true;
+    let tries = 0;
+    const read = () => {
+      void api
+        .inputInfo()
+        .then((info) => {
+          if (!alive) return;
+          setInput(info);
+          if (!info && tries < 6) {
+            tries += 1;
+            window.setTimeout(read, 1500);
+          }
+        })
+        .catch(() => alive && setInput(null));
+    };
+    read();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   /** Stop capturing, bring the take in as a clip and stop the transport. */
@@ -468,16 +485,52 @@ export default function App() {
       await finishRecording();
       return;
     }
-    if (!armed) return;
+    // Ask again at the moment of recording: the engine may have found the
+    // capture device since the button was drawn.
+    let device = input;
+    if (!device) {
+      // Reopening the default capture device is what the engine does when the
+      // one it opened at start-up never came up, so ask for it by hand here.
+      device = await api.setInputDevice(null).catch(() => null);
+      if (!device) device = await api.inputInfo().catch(() => null);
+      if (device) setInput(device);
+    }
+    if (!device) {
+      setError("Recording needs a microphone: this machine has no capture device.");
+      return;
+    }
+    const current = projectRef.current;
+    if (!current) return;
+    // Record onto the armed track. With nothing armed the button is not a dead
+    // end: it arms the selected audio track, or the first one, and adds an
+    // audio track when the project has none. Either way it says what it did.
+    let target = armed ? current.tracks.find((t) => t.id === armed) ?? null : null;
+    let added = false;
+    if (!target) {
+      target =
+        current.tracks.find((t) => t.id === selectedTrack && t.kind === "audio") ??
+        current.tracks.find((t) => t.kind === "audio") ??
+        null;
+    }
+    if (!target) {
+      target = makeTrack("audio", current.tracks.length);
+      added = true;
+      const fresh = target;
+      mutate((prev) => ({ ...prev, tracks: [...prev.tracks, fresh] }));
+    }
+    const onto = target;
+    setArmed(onto.id);
     try {
-      await api.recordStart(armed);
+      await api.recordStart(onto.id);
       setRecording(true);
       setError(null);
-      setNotice("Recording: press record or stop to finish the take");
+      flashNotice(
+        `Recording onto ${onto.name}${added ? ", a new audio track" : ""}: press record again or stop to finish the take`
+      );
     } catch (e) {
       setError(String(e));
     }
-  }, [recording, armed, finishRecording]);
+  }, [recording, armed, finishRecording, input, selectedTrack, mutate, flashNotice]);
 
   const noteOn = useCallback((trackId: string, note: number) => {
     void api.noteOn(trackId, note).catch(() => undefined);
@@ -1855,15 +1908,15 @@ export default function App() {
         menu={appMenu}
         onRecord={onRecord}
         recording={recording}
-        canRecord={recording || Boolean(armed && input)}
+        canRecord={recording || Boolean(input)}
         recordHint={
           recording
             ? "Stop recording and put the take on the track"
             : !input
               ? "Record: this machine has no capture device"
-              : !armed
-                ? "Record: arm an audio track first (the red dot on the track)"
-                : `Record onto the armed track (${input.device})`
+              : armed
+                ? `Record onto the armed track (${input.device})`
+                : `Record: starts on the selected audio track (${input.device})`
         }
         busy={busy}
         menuStyle={menuStyle}
