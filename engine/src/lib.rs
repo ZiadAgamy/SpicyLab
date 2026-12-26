@@ -469,6 +469,11 @@ struct Shared {
     notes: Mutex<Vec<NoteEvent>>,
     project_path: Mutex<PathBuf>,
     metronome: AtomicBool,
+    /// The loop region: when it is on, the playhead runs from `loop_start` and
+    /// wraps back there every time it reaches `loop_end`.
+    loop_on: AtomicBool,
+    loop_start_bits: AtomicU64,
+    loop_end_bits: AtomicU64,
     recording: AtomicBool,
     rec_frames: AtomicU64,
     rec: Mutex<Vec<f32>>,
@@ -509,6 +514,9 @@ impl Shared {
             notes: Mutex::new(Vec::new()),
             project_path: Mutex::new(default_project_path()),
             metronome: AtomicBool::new(false),
+            loop_on: AtomicBool::new(false),
+            loop_start_bits: AtomicU64::new(0.0f64.to_bits()),
+            loop_end_bits: AtomicU64::new(0.0f64.to_bits()),
             recording: AtomicBool::new(false),
             rec_frames: AtomicU64::new(0),
             rec: Mutex::new(Vec::new()),
@@ -641,6 +649,9 @@ impl Engine {
             notes: Mutex::new(Vec::new()),
             project_path: Mutex::new(default_project_path()),
             metronome: AtomicBool::new(false),
+            loop_on: AtomicBool::new(false),
+            loop_start_bits: AtomicU64::new(0.0f64.to_bits()),
+            loop_end_bits: AtomicU64::new(0.0f64.to_bits()),
             recording: AtomicBool::new(false),
             rec_frames: AtomicU64::new(0),
             rec: Mutex::new(Vec::new()),
@@ -792,6 +803,29 @@ impl EngineHandle {
                 on: false,
             });
         }
+    }
+
+    /// Set the loop region and whether it runs. An empty or backwards region
+    /// turns looping off, so a stray drag can never trap the playhead.
+    pub fn set_loop(&self, on: bool, start_beat: f64, end_beat: f64) {
+        let start = start_beat.max(0.0);
+        let end = end_beat.max(0.0);
+        let usable = end > start + 0.01;
+        self.shared
+            .loop_start_bits
+            .store(start.to_bits(), Ordering::Relaxed);
+        self.shared.loop_end_bits.store(end.to_bits(), Ordering::Relaxed);
+        self.shared
+            .loop_on
+            .store(on && usable, Ordering::Relaxed);
+    }
+
+    pub fn loop_region(&self) -> (bool, f64, f64) {
+        (
+            self.shared.loop_on.load(Ordering::Relaxed),
+            f64::from_bits(self.shared.loop_start_bits.load(Ordering::Relaxed)),
+            f64::from_bits(self.shared.loop_end_bits.load(Ordering::Relaxed)),
+        )
     }
 
     pub fn set_playhead(&self, beats: f64) {
@@ -2340,12 +2374,34 @@ where
             let tone = playing && state.test_tone.load(Ordering::Relaxed);
             let frames = data.len() / channels;
             let snapshot = state.snapshot.lock().unwrap().clone();
-            let (anchor_beats, bpm) = {
+            let (mut anchor_beats, bpm) = {
                 let clock = state.clock.lock().unwrap();
                 (clock.anchor_beats, clock.bpm)
             };
             let base = state.play_frames.load(Ordering::Relaxed);
             let sec_per_beat = 60.0 / bpm;
+
+            // Loop region: when the playhead reaches the end, put it back at the
+            // start by re-anchoring the clock, so the beat the mixer reads next
+            // block is the loop's first beat.
+            let loop_on = state.loop_on.load(Ordering::Relaxed);
+            if playing && loop_on {
+                let loop_start = f64::from_bits(state.loop_start_bits.load(Ordering::Relaxed));
+                let loop_end = f64::from_bits(state.loop_end_bits.load(Ordering::Relaxed));
+                let span = loop_end - loop_start;
+                if span > 0.01 {
+                    let now = anchor_beats + base as f64 / sr as f64 / sec_per_beat;
+                    if now >= loop_end {
+                        let wrapped = loop_start + (now - loop_start) % span;
+                        {
+                            let mut clock = state.clock.lock().unwrap();
+                            clock.anchor_beats = wrapped;
+                            clock.anchor_frames = base;
+                        }
+                        anchor_beats = wrapped;
+                    }
+                }
+            }
             let master_gain = f32::from_bits(state.master_gain_bits.load(Ordering::Relaxed));
 
             mono.clear();

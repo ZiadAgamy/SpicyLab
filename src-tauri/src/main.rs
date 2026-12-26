@@ -190,6 +190,17 @@ fn note_off(track_id: String, note: u8, state: State<'_, AppState>) -> Result<()
 }
 
 #[tauri::command]
+fn set_loop(on: bool, start_beat: f64, end_beat: f64, state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.set_loop(on, start_beat, end_beat);
+    Ok(())
+}
+
+#[tauri::command]
+fn loop_region(state: State<'_, AppState>) -> Result<(bool, f64, f64), String> {
+    Ok(state.engine()?.loop_region())
+}
+
+#[tauri::command]
 fn set_master_gain(gain: f32, state: State<'_, AppState>) -> Result<(), String> {
     state.engine()?.set_master_gain(gain);
     Ok(())
@@ -968,6 +979,8 @@ fn main() {
             note_on,
             note_off,
             set_master_gain,
+            set_loop,
+            loop_region,
             launch_tab,
             launch_zoom_demo,
             launch_octave_demo,

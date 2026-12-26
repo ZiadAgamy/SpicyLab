@@ -39,6 +39,9 @@ type Props = {
   onSelectClip: (id: string | null) => void;
   onSelectTrack: (id: string) => void;
   onSeek: (beats: number) => void;
+  /** The loop region, and whether it is running. */
+  loop: { on: boolean; start: number; end: number };
+  onLoopRegion: (start: number, end: number) => void;
   onMoveClip: (id: string, startBeat: number) => void;
   onTrimClip: (
     id: string,
@@ -143,6 +146,8 @@ export default function Arrangement({
   onSelectClip,
   onSelectTrack,
   onSeek,
+  loop,
+  onLoopRegion,
   onMoveClip,
   onTrimClip,
   onDropFiles,
@@ -153,6 +158,9 @@ export default function Arrangement({
   onAutoParam,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
+  // The loop region while it is being dragged out on the ruler.
+  const [loopDrag, setLoopDrag] = useState<{ start: number; end: number } | null>(null);
+  const loopMark = loopDrag ?? (loop.start !== loop.end ? { start: loop.start, end: loop.end } : null);
   const lanesRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [drag, setDrag] = useState<{
@@ -487,9 +495,39 @@ export default function Arrangement({
         <div className="arr-content" style={{ width: contentWidth }}>
           <div
             className="ruler"
-            onPointerDown={(event) => onSeek(snapBeat(beatAt(event.clientX), snap))}
-            title="Click to move the playhead"
+            onPointerDown={(event) => {
+              // Alt-drag draws the loop region; a plain click still moves the playhead.
+              if (event.altKey) {
+                const from = snapBeat(beatAt(event.clientX), snap);
+                setLoopDrag({ start: from, end: from });
+                const move = (ev: PointerEvent) =>
+                  setLoopDrag({ start: from, end: snapBeat(beatAt(ev.clientX), snap) });
+                const up = (ev: PointerEvent) => {
+                  window.removeEventListener("pointermove", move);
+                  window.removeEventListener("pointerup", up);
+                  setLoopDrag(null);
+                  const to = snapBeat(beatAt(ev.clientX), snap);
+                  const low = Math.min(from, to);
+                  const high = Math.max(from, to);
+                  if (high > low + 0.01) onLoopRegion(low, high);
+                };
+                window.addEventListener("pointermove", move);
+                window.addEventListener("pointerup", up);
+                return;
+              }
+              onSeek(snapBeat(beatAt(event.clientX), snap));
+            }}
+            title="Click to move the playhead · Alt-drag to set the loop region"
           >
+            {loopMark && (
+              <div
+                className={`r-loop${loop.on ? " on" : ""}`}
+                style={{
+                  left: loopMark.start * pxPerBeat,
+                  width: Math.max(2, (loopMark.end - loopMark.start) * pxPerBeat),
+                }}
+              />
+            )}
             {Array.from({ length: bars }, (_, index) => (
               <Fragment key={index}>
                 <i className="r-tick" style={{ left: index * barWidth }} />

@@ -84,6 +84,10 @@ export const pickExportPath = (format: string) =>
   invoke<string | null>("pick_export_path", { format });
 export const exportAudio = (path: string, format: string, bitDepth: number, bitrateKbps: number) =>
   invoke<string>("export_audio", { path, format, bitDepth, bitrateKbps });
+export const setLoop = (on: boolean, startBeat: number, endBeat: number) =>
+  invoke<void>("set_loop", { on, startBeat, endBeat });
+export const loopRegion = () => invoke<[boolean, number, number]>("loop_region");
+
 export const exportStems = (path: string, format: string, bitDepth: number, bitrateKbps: number) =>
   invoke<string>("export_stems", { path, format, bitDepth, bitrateKbps });
 

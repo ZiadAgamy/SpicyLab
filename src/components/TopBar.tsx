@@ -13,6 +13,7 @@ import {
   SkipBack,
   SkipForward,
   Stop,
+  Repeat,
   UploadSimple,
 } from "@phosphor-icons/react";
 import pepper from "../assets/pepper.png";
@@ -27,6 +28,8 @@ type Props = {
   meterDb: number;
   onPlay: () => void;
   onStop: () => void;
+  loopOn: boolean;
+  onLoop: () => void;
   onPrev: () => void;
   onNext: () => void;
   onUndo: () => void;
@@ -76,6 +79,8 @@ export default function TopBar({
   meterDb,
   onPlay,
   onStop,
+  loopOn,
+  onLoop,
   onPrev,
   onNext,
   onUndo,
@@ -159,6 +164,14 @@ export default function TopBar({
           aria-label={playing ? "Pause" : "Play"}
         >
           {playing ? <Pause size={14} weight="fill" /> : <Play size={15} weight="regular" />}
+        </button>
+        <button
+          className={`tb${loopOn ? " active" : ""}`}
+          onClick={onLoop}
+          title="Loop: plays the loop region round and round"
+          aria-label="Loop"
+        >
+          <Repeat size={14} weight="regular" />
         </button>
         <button className="tb" onClick={onStop} title="Stop: returns the playhead to the start" aria-label="Stop">
           <Stop size={13} weight="regular" />

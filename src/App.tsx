@@ -140,6 +140,21 @@ export default function App() {
     }
   });
   const [meterDb, setMeterDb] = useState(-60);
+  // The loop region: alt-drag on the ruler draws it, the transport button runs it.
+  const [loopOn, setLoopOn] = useState(false);
+  const [loopRange, setLoopRange] = useState({ start: 0, end: 16 });
+  const toggleLoop = useCallback(() => {
+    setLoopOn((wasOn) => {
+      const next = !wasOn;
+      void api.setLoop(next, loopRange.start, loopRange.end).catch(() => undefined);
+      return next;
+    });
+  }, [loopRange]);
+  const setLoopRegion = useCallback((start: number, end: number) => {
+    setLoopRange({ start, end });
+    setLoopOn(true);
+    void api.setLoop(true, start, end).catch(() => undefined);
+  }, []);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
   // Bumped when the setup wizard closes, so the browser re-reads which devices
   // and plugins the library step left ticked.
@@ -2035,6 +2050,8 @@ export default function App() {
         meterDb={meterDb}
         onPlay={onPlay}
         onStop={onStop}
+        loopOn={loopOn}
+        onLoop={toggleLoop}
         onPrev={onPrev}
         onNext={onNext}
         onUndo={undo}
@@ -2220,6 +2237,8 @@ export default function App() {
           onTrackMenu={openTrackMenu}
         />
         <Arrangement
+          loop={{ on: loopOn, start: loopRange.start, end: loopRange.end }}
+          onLoopRegion={setLoopRegion}
           project={project}
           transport={transport}
           pxPerBeat={pxPerBeat}

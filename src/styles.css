@@ -3917,3 +3917,18 @@ select,
 .modal-quit {
   width: min(440px, 80vw);
 }
+
+/* The loop region, drawn on the ruler where it was dragged out. */
+.r-loop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(217, 56, 47, 0.14);
+  border-left: 1px solid rgba(217, 56, 47, 0.9);
+  border-right: 1px solid rgba(217, 56, 47, 0.9);
+  pointer-events: none;
+}
+
+.r-loop.on {
+  background: rgba(217, 56, 47, 0.24);
+}
