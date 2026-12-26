@@ -115,6 +115,59 @@ fn record_start(
         .record_start(&track_id, count_in_bars.unwrap_or(0))
 }
 
+/// Download the published build and hand over to it: a small script waits for
+/// this process to end, swaps the files and starts the new one, so the running
+/// app is never replaced under itself. Every failure comes back as a message
+/// the app can show, and a file that is too small is treated as a failed
+/// download rather than installed.
+#[tauri::command]
+fn update_apply(url: String, app: tauri::AppHandle) -> Result<(), String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("cannot find the app's own file: {e}"))?;
+    let staging = exe.with_extension("new");
+    let _ = std::fs::remove_file(&staging);
+    let status = std::process::Command::new("curl")
+        .args(["-fL", "--max-time", "900", "-o"])
+        .arg(&staging)
+        .arg(&url)
+        .status()
+        .map_err(|e| format!("the download could not start: {e}"))?;
+    if !status.success() {
+        let _ = std::fs::remove_file(&staging);
+        return Err("the update could not be downloaded: the app was not changed".to_string());
+    }
+    let size = std::fs::metadata(&staging).map(|m| m.len()).unwrap_or(0);
+    if size < 1024 * 1024 {
+        let _ = std::fs::remove_file(&staging);
+        return Err("the downloaded file is too small to be the app: nothing was installed".to_string());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let pid = std::process::id();
+        let script = format!(
+            "#!/bin/sh\nwhile kill -0 {pid} 2>/dev/null; do sleep 0.2; done\nmv -f '{new}' '{exe}'\nchmod +x '{exe}'\nexec '{exe}'\n",
+            new = staging.display(),
+            exe = exe.display(),
+        );
+        let path = std::env::temp_dir().join("spicylab-update.sh");
+        std::fs::write(&path, script).map_err(|e| format!("cannot stage the update: {e}"))?;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        std::process::Command::new("/bin/sh")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("cannot start the update: {e}"))?;
+        app.exit(0);
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = app;
+        let _ = std::fs::remove_file(&staging);
+        Err("this build cannot update itself yet".to_string())
+    }
+}
+
 #[tauri::command]
 fn cancel_count_in(state: State<'_, AppState>) -> Result<(), String> {
     state.engine()?.cancel_count_in();
@@ -989,6 +1042,7 @@ fn main() {
             record_start,
             record_stop,
             cancel_count_in,
+            update_apply,
             note_on,
             note_off,
             set_master_gain,

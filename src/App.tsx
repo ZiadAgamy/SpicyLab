@@ -2197,8 +2197,12 @@ export default function App() {
             flashNotice("Not now: the app stays as it is");
           }}
           onUpdate={() => {
-            flashNotice("Downloading the new build");
+            const offer = updateOffer;
             setUpdateOffer(null);
+            flashNotice(`Downloading SpicyLab ${offer.version}`);
+            void api
+              .updateApply(offer.url ?? "")
+              .catch((e) => setError(`The update did not install: ${String(e)}`));
           }}
         />
       )}

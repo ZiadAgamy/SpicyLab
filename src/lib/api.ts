@@ -156,6 +156,8 @@ export const setInputDevice = (name: string | null) =>
 export const recordStart = (trackId: string, countInBars = 0) =>
   invoke<void>("record_start", { trackId, countInBars });
 export const cancelCountIn = () => invoke<void>("cancel_count_in");
+/** Download the published build and restart into it. */
+export const updateApply = (url: string) => invoke<void>("update_apply", { url });
 export const recordStop = () => invoke<RecordedTake>("record_stop");
 export const noteOn = (trackId: string, note: number) =>
   invoke<void>("note_on", { trackId, note });
