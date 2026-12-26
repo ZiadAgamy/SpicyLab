@@ -83,7 +83,16 @@ export default function App() {
   /** The channel whose VST3 plugin panel is open: a track id, "master", or null. */
   const [vstTarget, setVstTarget] = useState<string | null>(null);
   /** The first-run setup, also reachable from Options. */
-  const [setupOpen, setSetupOpen] = useState(false);
+  // First run on this machine: the wizard opens by itself once, then never
+  // again once Finish has recorded it. The flag is localStorage, so it is per
+  // machine and per user profile, not per project.
+  const [setupOpen, setSetupOpen] = useState(() => {
+    try {
+      return localStorage.getItem("spicylab.setup") !== "done";
+    } catch {
+      return false;
+    }
+  });
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
