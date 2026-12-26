@@ -32,6 +32,8 @@ type Props = {
   /** The sample the editor is working on, when one was clicked. */
   pick: api.SampleEntry | null;
   onPick: (sample: api.SampleEntry | null) => void;
+  /** The track a new clip from a sample will land on. */
+  landingTrack: Track | null;
   /** The audio clip selected on the timeline, and its file. */
   clip: Clip | null;
   clipAsset: MediaAsset | null;
@@ -65,6 +67,7 @@ export default function Browser({
   libraryVersion,
   pick,
   onPick,
+  landingTrack,
   clip,
   clipAsset,
   onApplyEdit,
@@ -486,7 +489,7 @@ export default function Browser({
         sample={pick}
         clip={clip}
         asset={clipAsset}
-        track={selectedTrack}
+        track={landingTrack}
         onApply={onApplyEdit}
         onUpdateClip={onUpdateClip}
         onShowLane={onShowLane}

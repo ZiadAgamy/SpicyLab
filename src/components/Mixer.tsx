@@ -233,6 +233,11 @@ export default function Mixer({
         {tab === "browser" && (
           <Browser
             selectedTrack={selected}
+            landingTrack={
+              selected && selected.kind === "audio"
+                ? selected
+                : project.tracks.find((track) => track.kind === "audio") ?? null
+            }
             onAdd={onAddPlugin}
             onSample={onSample}
             onDevice={onDevice}
