@@ -401,7 +401,7 @@ export default function Browser({
                   const adding = (event.target as HTMLElement).closest(".sample-add") !== null;
                   startDrag(
                     event,
-                    sample.name.replace(/\.wav$/i, ""),
+                    sample.name.replace(/\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|aif|aiff)$/i, ""),
                     { kind: "sample", path: sample.path },
                     adding ? () => onSample(sample.path) : () => onPick(sample),
                   );
@@ -411,7 +411,7 @@ export default function Browser({
                 }}
               >
                 <Waveform size={13} weight={ACTION_WEIGHT} />
-                <span className="browser-name">{sample.name.replace(/\.wav$/i, "")}</span>
+                <span className="browser-name">{sample.name.replace(/\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|aif|aiff)$/i, "")}</span>
                 <span className="browser-vendor">{sample.pack}</span>
                 <span className="browser-kind">
                   {Math.max(1, Math.round(sample.bytes / 1024))} KB

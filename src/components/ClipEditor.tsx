@@ -87,7 +87,7 @@ export default function ClipEditor({
 
   const sourcePath = sample ? sample.path : asset && clip ? asset.path : null;
   const sourceName = sample
-    ? sample.name.replace(/\.wav$/i, "")
+    ? sample.name.replace(/\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|aif|aiff)$/i, "")
     : clip
       ? clip.name
       : "clip";
