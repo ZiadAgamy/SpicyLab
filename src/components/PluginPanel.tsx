@@ -60,16 +60,10 @@ export default function PluginPanel({ channel, title, plugin, onClose, onBypass,
   return (
     <div className="modal-backdrop" onPointerDown={onClose}>
       <div className="modal modal-rack modal-plugin" onPointerDown={(event) => event.stopPropagation()}>
-        <div className="modal-head">
+        <div className="modal-head plugin-head">
           <span className="modal-title">
             {plugin?.name ?? "Plugin"} · {title}
           </span>
-          <button className="tiny" onClick={onClose} title="Close">
-            <X size={13} weight={ACTION_WEIGHT} />
-          </button>
-        </div>
-
-        <div className="plugin-bar">
           <button
             className={`fx-power${plugin?.enabled === false ? "" : " on"}`}
             onClick={() => onBypass(plugin?.enabled === false)}
@@ -84,8 +78,15 @@ export default function PluginPanel({ channel, title, plugin, onClose, onBypass,
             onChange={(event) => setQuery(event.target.value)}
             spellCheck={false}
           />
-          <button className="abtn plugin-remove" onClick={onRemove} title="Take this plugin off the channel">
-            Remove
+          <button
+            className="abtn plugin-remove"
+            onClick={onRemove}
+            title="Take this plugin off the channel"
+          >
+            Remove plugin
+          </button>
+          <button className="tiny" onClick={onClose} title="Close">
+            <X size={13} weight={ACTION_WEIGHT} />
           </button>
         </div>
 

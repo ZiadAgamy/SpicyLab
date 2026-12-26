@@ -153,7 +153,12 @@ impl VstInstance {
     }
 
     pub fn note_on(&mut self, note: u8, velocity: u8) {
-        let _ = self.plugin.send_midi_note(note.min(127), velocity.min(127), MidiChannel::Ch1);
+        if let Err(error) = self
+            .plugin
+            .send_midi_note(note.min(127), velocity.min(127), MidiChannel::Ch1)
+        {
+            eprintln!("spicylab: vst note failed: {error}");
+        }
     }
 
     pub fn note_off(&mut self, note: u8) {
@@ -188,7 +193,8 @@ impl VstInstance {
                 }
             }
             self.bufs.block_size = frames;
-            if self.plugin.process_audio(&mut self.bufs).is_err() {
+            if let Err(error) = self.plugin.process_audio(&mut self.bufs) {
+                eprintln!("spicylab: vst process failed: {error}");
                 return;
             }
             for index in 0..frames {
