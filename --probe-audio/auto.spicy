@@ -2,9 +2,87 @@
   "schema": 2,
   "name": "auto",
   "tempo": 120.0,
-  "tracks": [],
-  "clips": [],
-  "media": [],
+  "tracks": [
+    {
+      "id": "t1",
+      "name": "Automated",
+      "kind": "audio",
+      "color": "#ff8a3d",
+      "muted": false,
+      "solo": false,
+      "height": 96,
+      "gain": 1.0,
+      "pan": 0.0,
+      "filter": {
+        "enabled": false,
+        "cutoff_hz": 12000.0,
+        "resonance": 0.7
+      },
+      "delay": {
+        "enabled": false,
+        "time_ms": 250.0,
+        "feedback": 0.3,
+        "mix": 0.25
+      },
+      "synth": {
+        "wave": "sine",
+        "attack_ms": 8.0,
+        "decay_ms": 140.0,
+        "sustain": 0.65,
+        "release_ms": 240.0,
+        "gain": 0.7,
+        "octave": 0
+      },
+      "sample": null,
+      "fx": [],
+      "automation": [
+        {
+          "param": "gain",
+          "points": [
+            {
+              "beat": 0.0,
+              "value": 1.0
+            },
+            {
+              "beat": 4.0,
+              "value": 0.1
+            }
+          ]
+        }
+      ],
+      "show_automation": false
+    }
+  ],
+  "clips": [
+    {
+      "id": "c1",
+      "track_id": "t1",
+      "media_id": "m1",
+      "name": "tone",
+      "start_beat": 0.0,
+      "source_offset_sec": 0.0,
+      "duration_sec": 2.0,
+      "gain": 1.0,
+      "kind": "audio",
+      "length_beats": 4.0,
+      "notes": []
+    }
+  ],
+  "media": [
+    {
+      "id": "m1",
+      "name": "tone",
+      "path": "test-tone-440.wav",
+      "relative_path": "test-tone-440.wav",
+      "sha256": "f95f1ec43bf3b2cb2bbad68d32de325cd67b05b104d1749fe2917ee55e812bee",
+      "byte_size": 176444,
+      "source_rate": 44100,
+      "duration_sec": 2.0,
+      "peaks": [],
+      "missing": false,
+      "changed": false
+    }
+  ],
   "master_gain": 1.0,
   "master_fx": []
 }

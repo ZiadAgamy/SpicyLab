@@ -79,6 +79,13 @@ export type Clip = {
   /** MIDI clips are measured in beats; audio clips in seconds. */
   length_beats?: number;
   notes?: Note[];
+  /** How much longer this clip plays than its source. 2 is twice as long. */
+  stretch?: number;
+  /** "stretch" keeps the pitch, "resample" moves it with the speed. */
+  mode?: "stretch" | "resample";
+  /** Follow the project tempo, from the tempo the source was recorded at. */
+  follow_tempo?: boolean;
+  source_tempo?: number;
 };
 
 export type MediaAsset = {
@@ -139,7 +146,19 @@ export function isMidiClip(clip: Clip): boolean {
 
 export function clipLengthBeats(clip: Clip, tempo: number): number {
   if (isMidiClip(clip) && clip.length_beats) return clip.length_beats;
-  return (clip.duration_sec * tempo) / 60;
+  // A stretched clip takes longer on the timeline than its source lasts.
+  const ratio = clipStretchRatio(clip, tempo);
+  return (clip.duration_sec * ratio * tempo) / 60;
+}
+
+/** How much longer a clip plays than its source, tempo following included. */
+export function clipStretchRatio(clip: Clip, tempo: number): number {
+  let ratio = clip.stretch && clip.stretch > 0.05 ? clip.stretch : 1;
+  const sourceTempo = clip.source_tempo ?? 0;
+  if (clip.follow_tempo && sourceTempo > 1 && tempo > 1) {
+    ratio *= tempo / sourceTempo;
+  }
+  return Math.min(10, Math.max(0.1, ratio));
 }
 
 /** The step a click snaps to, in beats. Off means no snapping at all. */

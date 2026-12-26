@@ -547,9 +547,11 @@ export default function Arrangement({
                     const offset = live ? live.offset : clip.source_offset_sec;
                     const duration = live ? live.duration : clip.duration_sec;
                     const midi = isMidiClip(clip);
-                    const lengthBeats = midi
-                      ? Math.max(0.25, live ? duration / secPerBeat : clipLengthBeats(clip, tempo))
-                      : duration / secPerBeat;
+                    // A stretched clip takes longer on the timeline, so the
+                    // drawn width follows the stretch, not just the source.
+                    const lengthBeats = live
+                      ? Math.max(0.25, duration / secPerBeat)
+                      : Math.max(0.25, clipLengthBeats(clip, tempo));
                     const width = Math.max(10, lengthBeats * pxPerBeat);
                     const asset = project.media.find((item) => item.id === clip.media_id);
                     return (

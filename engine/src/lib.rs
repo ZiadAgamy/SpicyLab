@@ -21,6 +21,7 @@ pub mod export;
 pub mod fx;
 pub mod opus_out;
 pub mod project;
+pub mod stretch;
 use project::{Project, Track};
 
 /// ALSA config used when the machine has no sound card at all.
@@ -114,6 +115,28 @@ struct PlayClip {
     offset_sec: f64,
     media_id: String,
     gain: f32,
+    /// Source seconds consumed per second of timeline. 1.0 plays at its own
+    /// speed; a pitch-keeping stretch hands over an already stretched buffer,
+    /// so it stays at 1.0.
+    rate: f64,
+}
+
+/// How much longer a clip plays than its source, tempo following included.
+fn clip_ratio(clip: &project::Clip, tempo: f64) -> f32 {
+    let mut ratio = if clip.stretch.is_finite() && clip.stretch > 0.05 {
+        clip.stretch
+    } else {
+        1.0
+    };
+    if clip.follow_tempo && clip.source_tempo > 1.0 && tempo > 1.0 {
+        ratio *= (tempo / clip.source_tempo) as f32;
+    }
+    ratio.clamp(0.1, 10.0)
+}
+
+/// The key a stretched copy of a clip's audio is cached under.
+fn stretched_key(media_id: &str, ratio: f32) -> String {
+    format!("{media_id}#stretch{ratio:.4}")
 }
 
 /// One note of a MIDI clip, already placed on the timeline in beats.
@@ -1084,7 +1107,26 @@ impl EngineHandle {
             .iter()
             .map(|track| build_track_plan(track, project, any_solo))
             .collect();
-        let media = self.shared.media.lock().unwrap().clone();
+        let mut media = self.shared.media.lock().unwrap().clone();
+        // Pitch-keeping stretches are rendered here, once, rather than in the
+        // audio callback: the callback only ever reads a finished buffer.
+        for clip in &project.clips {
+            if clip.mode == "resample" {
+                continue;
+            }
+            let ratio = clip_ratio(clip, project.tempo);
+            if (ratio - 1.0).abs() < 0.001 {
+                continue;
+            }
+            let key = stretched_key(&clip.media_id, ratio);
+            if media.contains_key(&key) {
+                continue;
+            }
+            if let Some(source) = media.get(&clip.media_id) {
+                let stretched = stretch::wsola(source, ratio, self.status.sample_rate as f32);
+                media.insert(key, Arc::new(stretched));
+            }
+        }
         let master_fx = fx::build_fx(&project.master_fx);
         *self.shared.snapshot.lock().unwrap() = Arc::new(Snapshot {
             tracks,
@@ -1107,13 +1149,24 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
             .iter()
             .filter(|clip| clip.track_id == track.id)
             .map(|clip| {
-                let length_beats = clip.duration_sec * project.tempo / 60.0;
+                let ratio = clip_ratio(clip, project.tempo);
+                let keeping_pitch = clip.mode != "resample";
+                // A pitch-keeping stretch is rendered ahead of time, so the
+                // clip plays that buffer at its own speed; the resample mode
+                // reads the source faster or slower and the pitch goes with it.
+                let (media_id, rate) = if keeping_pitch && (ratio - 1.0).abs() > 0.001 {
+                    (stretched_key(&clip.media_id, ratio), 1.0)
+                } else {
+                    (clip.media_id.clone(), 1.0 / ratio as f64)
+                };
+                let length_beats = clip.duration_sec * ratio as f64 * project.tempo / 60.0;
                 PlayClip {
                     start_beat: clip.start_beat,
                     end_beat: clip.start_beat + length_beats,
                     offset_sec: clip.source_offset_sec,
-                    media_id: clip.media_id.clone(),
+                    media_id,
                     gain: clip.gain,
+                    rate,
                 }
             })
             .collect()
@@ -1573,7 +1626,7 @@ fn mix_tracks(
                             if beat >= clip.start_beat && beat < clip.end_beat {
                                 if let Some(audio) = snapshot.media.get(&clip.media_id) {
                                     let pos = (clip.offset_sec
-                                        + (beat - clip.start_beat) * sec_per_beat)
+                                        + (beat - clip.start_beat) * sec_per_beat * clip.rate)
                                         * sr as f64;
                                     let idx = pos.floor() as usize;
                                     if idx + 1 < audio.len() {

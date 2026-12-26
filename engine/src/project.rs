@@ -254,6 +254,26 @@ pub struct Clip {
     pub length_beats: f64,
     #[serde(default)]
     pub notes: Vec<Note>,
+    /// How much longer this clip plays than its source. 2.0 is twice as long.
+    #[serde(default = "default_stretch")]
+    pub stretch: f32,
+    /// "stretch" keeps the pitch, "resample" moves it with the speed.
+    #[serde(default = "default_stretch_mode")]
+    pub mode: String,
+    /// Follow the project tempo, using the clip's own tempo as the reference.
+    #[serde(default)]
+    pub follow_tempo: bool,
+    /// The tempo the source was recorded at.
+    #[serde(default)]
+    pub source_tempo: f64,
+}
+
+fn default_stretch() -> f32 {
+    1.0
+}
+
+fn default_stretch_mode() -> String {
+    "stretch".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

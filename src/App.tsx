@@ -829,6 +829,17 @@ export default function App() {
   }, [mutate, selectedClip, transport?.beats]);
 
   /** Right-click a clip: the things you do to a clip, on the clip you pointed at. */
+  /** Change how long a clip plays, or how it gets there. */
+  const setClipStretch = useCallback(
+    (clipId: string, patch: Partial<Clip>) => {
+      mutate((p) => ({
+        ...p,
+        clips: p.clips.map((clip) => (clip.id === clipId ? { ...clip, ...patch } : clip)),
+      }));
+    },
+    [mutate]
+  );
+
   const openClipMenu = useCallback(
     (clipId: string, trackId: string, x: number, y: number) => {
       setSelectedClip(clipId);
@@ -852,11 +863,46 @@ export default function App() {
             onSelect: splitAtPlayhead,
             disabled: !splittable,
           },
+          {
+            label: "Stretch to twice as long",
+            onSelect: () => setClipStretch(clipId, { stretch: 2 }),
+            disabled: !clip || clip.kind === "midi",
+          },
+          {
+            label: "Stretch to half as long",
+            onSelect: () => setClipStretch(clipId, { stretch: 0.5 }),
+            disabled: !clip || clip.kind === "midi",
+          },
+          {
+            label: "Stretch back to normal",
+            onSelect: () => setClipStretch(clipId, { stretch: 1 }),
+            disabled: !clip || clip.kind === "midi",
+          },
+          {
+            label: clip?.mode === "resample" ? "Mode: change pitch (on)" : "Mode: keep pitch (on)",
+            onSelect: () =>
+              setClipStretch(clipId, {
+                mode: clip?.mode === "resample" ? "stretch" : "resample",
+              }),
+            disabled: !clip || clip.kind === "midi",
+          },
+          {
+            label: clip?.follow_tempo ? "Follow tempo (on)" : "Follow tempo (off)",
+            onSelect: () =>
+              setClipStretch(clipId, {
+                follow_tempo: !clip?.follow_tempo,
+                source_tempo:
+                  clip?.follow_tempo || !clip
+                    ? clip?.source_tempo ?? 0
+                    : current?.tempo ?? 0,
+              }),
+            disabled: !clip || clip.kind === "midi",
+          },
           { label: "Delete", onSelect: deleteClip, danger: true },
         ],
       });
     },
-    [copyClip, deleteClip, duplicateClip, splitAtPlayhead, transport?.beats]
+    [copyClip, deleteClip, duplicateClip, setClipStretch, splitAtPlayhead, transport?.beats]
   );
 
   /** Right-click a track row: mute, solo, colour, order, delete. */
