@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Plus, X } from "@phosphor-icons/react";
 import { FX_DEFS, fxDef, fxValue, newFxSlot, type FxSlot } from "../lib/fx";
+import { effectName } from "../lib/devices";
 import { ACTION_WEIGHT } from "../lib/icons";
 import { Slider } from "./Controls";
 
@@ -75,7 +76,7 @@ export default function FxRack({ target, title, slots, onSlots, onClose }: Props
                     onClick={() => patch(index, { ...slot, enabled: !slot.enabled })}
                     title={slot.enabled ? "Switch this effect off" : "Switch this effect on"}
                   >
-                    {def.name}
+                    {effectName(def.kind, def.name)}
                   </button>
                   <span className="fx-blurb">{def.blurb}</span>
                   <div className="fx-tools">
@@ -111,7 +112,7 @@ export default function FxRack({ target, title, slots, onSlots, onClose }: Props
                               params: { ...slot.params, [param.key]: snapped },
                             });
                           }}
-                          title={`${def.name} ${param.label}`}
+                          title={`${effectName(def.kind, def.name)} ${param.label}`}
                         />
                         <span className="fx-value num">
                           {shown}
@@ -129,7 +130,7 @@ export default function FxRack({ target, title, slots, onSlots, onClose }: Props
             <div className="fx-picker">
               {FX_DEFS.map((def) => (
                 <button key={def.kind} className="fx-pick" onClick={() => add(def.kind)}>
-                  {def.name}
+                  {effectName(def.kind, def.name)}
                 </button>
               ))}
             </div>

@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MagnifyingGlass, Plugs, ArrowClockwise, Waveform, Plus } from "@phosphor-icons/react";
+import {
+  MagnifyingGlass,
+  Plugs,
+  ArrowClockwise,
+  Waveform,
+  Plus,
+  PianoKeys,
+  SlidersHorizontal,
+} from "@phosphor-icons/react";
 import * as api from "../lib/api";
 import type { AutoParam, Clip, MediaAsset, Track } from "../lib/types";
+import { SPICY_EFFECTS, SPICY_INSTRUMENTS, deviceOf } from "../lib/devices";
+import type { SpicyDevice, SpicyEffect } from "../lib/devices";
 import { ACTION_WEIGHT } from "../lib/icons";
 import { savedLibrary } from "./SetupWizard";
 import ClipEditor from "./ClipEditor";
@@ -13,6 +23,10 @@ type Props = {
   onAdd: (channel: string, plugin: api.VstInfo) => void;
   /** Drop a sample onto the timeline as a clip. */
   onSample: (path: string) => void;
+  /** Load one of SpicyLab's own instruments on a track. */
+  onDevice: (trackId: string, device: SpicyDevice) => void;
+  /** Put one of SpicyLab's own effects on a channel: a track id, or "master". */
+  onEffect: (channel: string, effect: SpicyEffect) => void;
   /** The sample the editor is working on, when one was clicked. */
   pick: api.SampleEntry | null;
   onPick: (sample: api.SampleEntry | null) => void;
@@ -28,19 +42,24 @@ type Props = {
 
 type DragPayload =
   | { kind: "sample"; path: string }
-  | { kind: "plugin"; plugin: api.VstInfo };
+  | { kind: "plugin"; plugin: api.VstInfo }
+  | { kind: "device"; device: SpicyDevice }
+  | { kind: "effect"; effect: SpicyEffect };
 
 /**
- * The browser's two shelves: the VST3 plugins on the machine, and the sample
- * packs that ship with the app. A single click on a sample loads it into the
- * clip editor on the right, which never touches the timeline until an edit is
- * applied. Dragging a row onto a track puts it there, and the + adds it at the
- * playhead without a drag.
+ * The browser: everything a project is built from, in four shelves. SpicyLab's
+ * own instruments and effects, the sample packs that ship with the app, and the
+ * VST3 plugins on the machine. A single click on a sample loads it into the clip
+ * editor on the right, which never touches the timeline until an edit is
+ * applied. Dragging a row onto a track puts it there, and the + adds a sample at
+ * the playhead without a drag.
  */
 export default function Browser({
   selectedTrack,
   onAdd,
   onSample,
+  onDevice,
+  onEffect,
   pick,
   onPick,
   clip,
@@ -187,6 +206,26 @@ export default function Browser({
     );
   }, [plugins, query]);
 
+  const deviceShown = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (needle === "") return SPICY_INSTRUMENTS;
+    return SPICY_INSTRUMENTS.filter(
+      (device) =>
+        device.name.toLowerCase().includes(needle) ||
+        device.blurb.toLowerCase().includes(needle),
+    );
+  }, [query]);
+
+  const effectShown = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (needle === "") return SPICY_EFFECTS;
+    return SPICY_EFFECTS.filter(
+      (effect) =>
+        effect.name.toLowerCase().includes(needle) ||
+        effect.blurb.toLowerCase().includes(needle),
+    );
+  }, [query]);
+
   const sampleShown = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const list = samples ?? [];
@@ -199,16 +238,29 @@ export default function Browser({
 
   const destination = selectedTrack ? selectedTrack.name : "the master bus";
 
+  // SpicyLab's own instruments go on an instrument track; the row of whichever
+  // one that track plays now stays outlined.
+  const deviceTarget =
+    selectedTrack && selectedTrack.kind === "instrument" ? selectedTrack.id : null;
+  const deviceOn = selectedTrack ? (deviceOf(selectedTrack.synth)?.id ?? null) : null;
+
+  // Effects go on any channel: the selected track, or the master bus when no
+  // track is selected. The row outlines every effect that channel already has.
+  const effectTarget = selectedTrack?.id ?? "master";
+  const effectOn = new Set(
+    (selectedTrack ? selectedTrack.fx : []).map((slot) => slot.kind),
+  );
+
   return (
     <div className="browser">
       <div className="browser-main">
         <div className="browser-bar">
-          <span className="browser-title">Plugins</span>
+          <span className="browser-title">Browser</span>
           <label className="browser-search">
             <MagnifyingGlass size={12} weight={ACTION_WEIGHT} />
             <input
               value={query}
-              placeholder="Search plugins and samples"
+              placeholder="Search instruments, effects, samples and plugins"
               onChange={(event) => setQuery(event.target.value)}
               spellCheck={false}
             />
@@ -220,47 +272,86 @@ export default function Browser({
           <span className="browser-dest">Drag onto a track, or adds to {destination}</span>
         </div>
 
-        {error && <p className="browser-note error">{error}</p>}
+        <div className="browser-samples">
+          <span className="browser-title">Instruments</span>
+          <span className="browser-dest">
+            {deviceTarget !== null
+              ? `SpicyLab's own: drag one onto a track, or click to load it on ${selectedTrack?.name}`
+              : "SpicyLab's own: drag one onto an instrument track to play it"}
+          </span>
+        </div>
 
-        {plugins === null && !error && <p className="browser-note">Reading the VST3 folders…</p>}
-
-        {plugins !== null && plugins.length === 0 && (
-          <p className="browser-note">
-            No VST3 plugins found. SpicyLab looks in <b>~/.vst3</b> and <b>/usr/lib/vst3</b>.
-          </p>
+        {deviceShown.length > 0 && (
+          <div className="browser-list">
+            {deviceShown.map((device) => (
+              <div
+                key={device.id}
+                className={`browser-row device-row${deviceOn === device.id ? " on" : ""}`}
+                role="button"
+                tabIndex={0}
+                title={
+                  deviceTarget !== null
+                    ? `${device.blurb}. Drag onto a track, or click to load it on ${selectedTrack?.name}`
+                    : `${device.blurb}. An instrument plays on an instrument track: drag it onto one`
+                }
+                onPointerDown={(event) => {
+                  startDrag(event, device.name, { kind: "device", device }, () => {
+                    if (deviceTarget === null) {
+                      onNotice(`${device.name} plays on an instrument track: drag it onto one`);
+                      return;
+                    }
+                    onDevice(deviceTarget, device);
+                  });
+                }}
+                onKeyDown={(event) => {
+                  if (deviceTarget === null) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    onDevice(deviceTarget, device);
+                  }
+                }}
+              >
+                <PianoKeys size={13} weight={ACTION_WEIGHT} />
+                <span className="browser-name">{device.name}</span>
+                <span className="browser-vendor">SpicyLab</span>
+                <span className="browser-kind">Instrument</span>
+              </div>
+            ))}
+          </div>
         )}
 
-        {shown.length > 0 && (
+        <div className="browser-samples">
+          <span className="browser-title">Effects</span>
+          <span className="browser-dest">
+            SpicyLab's own: drag one onto a track, or click to add it to {destination}
+          </span>
+        </div>
+
+        {effectShown.length > 0 && (
           <div className="browser-list">
-            {shown.map((plugin) => {
-              const target = plugin.instrument ? selectedTrack?.id ?? null : selectedTrack?.id ?? "master";
-              const why =
-                target === null
-                  ? "Pick a track first: this is an instrument"
-                  : `Add to ${target === "master" ? "the master bus" : selectedTrack?.name}, or drag onto a track`;
-              return (
-                <button
-                  key={`${plugin.uid}-${plugin.path}`}
-                  className="browser-row"
-                  disabled={target === null}
-                  title={why}
-                  onPointerDown={(event) => {
-                    if (target === null) return;
-                    startDrag(
-                      event,
-                      plugin.name,
-                      { kind: "plugin", plugin },
-                      () => onAdd(target, plugin),
-                    );
-                  }}
-                >
-                  <Plugs size={13} weight={ACTION_WEIGHT} />
-                  <span className="browser-name">{plugin.name}</span>
-                  <span className="browser-vendor">{plugin.vendor}</span>
-                  <span className="browser-kind">{plugin.instrument ? "Instrument" : "Effect"}</span>
-                </button>
-              );
-            })}
+            {effectShown.map((effect) => (
+              <div
+                key={effect.id}
+                className={`browser-row device-row${effectOn.has(effect.kind) ? " on" : ""}`}
+                role="button"
+                tabIndex={0}
+                title={`${effect.blurb}. Drag onto a track, or click to add it to ${
+                  effectTarget === "master" ? "the master bus" : selectedTrack?.name
+                }`}
+                onPointerDown={(event) => {
+                  startDrag(event, effect.name, { kind: "effect", effect }, () =>
+                    onEffect(effectTarget, effect),
+                  );
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") onEffect(effectTarget, effect);
+                }}
+              >
+                <SlidersHorizontal size={13} weight={ACTION_WEIGHT} />
+                <span className="browser-name">{effect.name}</span>
+                <span className="browser-vendor">SpicyLab</span>
+                <span className="browser-kind">Effect</span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -327,6 +418,61 @@ export default function Browser({
           Every sample here is CC0: no attribution, no royalties. Provenance for each one is in
           samples/LICENCES.md.
         </p>
+
+        <div className="browser-samples">
+          <span className="browser-title">Plugins</span>
+          <span className="browser-dest">
+            VST3 on this machine: drag onto a track, or click to add to {destination}
+          </span>
+        </div>
+
+        {error && <p className="browser-note error">{error}</p>}
+
+        {plugins === null && !error && <p className="browser-note">Reading the VST3 folders…</p>}
+
+        {plugins !== null && plugins.length === 0 && (
+          <p className="browser-note">
+            No VST3 plugins found. SpicyLab looks in <b>~/.vst3</b> and <b>/usr/lib/vst3</b>.
+          </p>
+        )}
+
+        {shown.length > 0 && (
+          <div className="browser-list">
+            {shown.map((plugin) => {
+              const target = plugin.instrument
+                ? selectedTrack?.id ?? null
+                : selectedTrack?.id ?? "master";
+              const why =
+                target === null
+                  ? "Pick a track first: this is an instrument"
+                  : `Add to ${target === "master" ? "the master bus" : selectedTrack?.name}, or drag onto a track`;
+              return (
+                <button
+                  key={`${plugin.uid}-${plugin.path}`}
+                  className="browser-row"
+                  disabled={target === null}
+                  title={why}
+                  onPointerDown={(event) => {
+                    if (target === null) return;
+                    startDrag(
+                      event,
+                      plugin.name,
+                      { kind: "plugin", plugin },
+                      () => onAdd(target, plugin),
+                    );
+                  }}
+                >
+                  <Plugs size={13} weight={ACTION_WEIGHT} />
+                  <span className="browser-name">{plugin.name}</span>
+                  <span className="browser-vendor">{plugin.vendor}</span>
+                  <span className="browser-kind">
+                    {plugin.instrument ? "Instrument" : "Effect"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <ClipEditor

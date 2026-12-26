@@ -36,6 +36,8 @@ import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
 import { MENU_POSITIONS, MENU_STYLES, MenuStrip } from "./components/MenuBar";
 import type { MenuBarPosition, MenuBarStyle } from "./components/MenuBar";
+import type { SpicyDevice, SpicyEffect } from "./lib/devices";
+import { newFxSlot } from "./lib/fx";
 import ContextMenu from "./components/ContextMenu";
 import type { MenuItem } from "./components/ContextMenu";
 import Mixer from "./components/Mixer";
@@ -1264,9 +1266,62 @@ export default function App() {
     [mutate, updateTrack],
   );
 
+  // One of SpicyLab's own instruments, from the browser's row or a drop on a
+  // track: it sets the track's voice and leaves everything else alone.
+  const applyDevice = useCallback(
+    (trackId: string, device: SpicyDevice) => {
+      const track = projectRef.current?.tracks.find((item) => item.id === trackId) ?? null;
+      if (track === null || track.kind !== "instrument") {
+        flashNotice(`${device.name} plays on an instrument track: drag it onto one`);
+        return;
+      }
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((item) =>
+          item.id === trackId ? { ...item, synth: { ...item.synth, ...device.synth } } : item,
+        ),
+      }));
+      setSelectedTrack(trackId);
+      flashNotice(`${device.name} is playing ${track.name}`);
+    },
+    [mutate, flashNotice],
+  );
+
+  // One of SpicyLab's own effects, from the browser's row or a drop on a track:
+  // it goes to the end of that channel's chain, switched on.
+  const addEffectTo = useCallback(
+    (channel: string, effect: SpicyEffect) => {
+      const slot = newFxSlot(effect.kind);
+      const track =
+        channel === "master"
+          ? null
+          : projectRef.current?.tracks.find((item) => item.id === channel) ?? null;
+      if (channel !== "master" && track === null) {
+        flashNotice(`${effect.name} needs a channel to play on: pick a track first`);
+        return;
+      }
+      mutate((p) =>
+        channel === "master"
+          ? { ...p, master_fx: [...p.master_fx, slot] }
+          : {
+              ...p,
+              tracks: p.tracks.map((item) =>
+                item.id === channel ? { ...item, fx: [...item.fx, slot] } : item,
+              ),
+            },
+      );
+      if (track !== null) setSelectedTrack(track.id);
+      flashNotice(
+        `${effect.name} added to ${track === null ? "the master bus" : track.name}`,
+      );
+    },
+    [mutate, flashNotice],
+  );
+
   // A row dragged out of the browser lands on whichever track it is dropped
   // on: a sample becomes a clip at that point in the timeline, a plugin goes
-  // on that track's channel.
+  // on that track's channel, an instrument takes the track over, an effect
+  // joins the end of its chain.
   useEffect(() => {
     const onDrop = (event: Event) => {
       const detail = (
@@ -1275,7 +1330,9 @@ export default function App() {
           y: number;
           payload:
             | { kind: "sample"; path: string }
-            | { kind: "plugin"; plugin: api.VstInfo };
+            | { kind: "plugin"; plugin: api.VstInfo }
+            | { kind: "device"; device: SpicyDevice }
+            | { kind: "effect"; effect: SpicyEffect };
         }>
       ).detail;
       if (!detail) return;
@@ -1283,6 +1340,14 @@ export default function App() {
       const row = under?.closest<HTMLElement>("[data-track-id]");
       const trackId = row?.getAttribute("data-track-id") ?? null;
       if (trackId === null) return;
+      if (detail.payload.kind === "device") {
+        applyDevice(trackId, detail.payload.device);
+        return;
+      }
+      if (detail.payload.kind === "effect") {
+        addEffectTo(trackId, detail.payload.effect);
+        return;
+      }
       if (detail.payload.kind === "plugin") {
         addPluginTo(trackId, detail.payload.plugin);
         return;
@@ -1300,7 +1365,7 @@ export default function App() {
     };
     window.addEventListener("spicylab:browser-drop", onDrop);
     return () => window.removeEventListener("spicylab:browser-drop", onDrop);
-  }, [addPluginTo, importPath]);
+  }, [addPluginTo, applyDevice, addEffectTo, importPath]);
 
   const importClick = useCallback(async () => {
     try {
@@ -1938,6 +2003,8 @@ export default function App() {
         onSample={(path) => {
           void importPath(path);
         }}
+        onDevice={applyDevice}
+        onEffect={addEffectTo}
         browserPick={browserPick}
         onPick={setBrowserPick}
         editClip={editClip}

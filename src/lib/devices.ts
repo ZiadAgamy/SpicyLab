@@ -116,3 +116,115 @@ export function deviceOf(synth: SynthSettings): SpicyDevice | null {
 export function instrumentBytes(): number {
   return SPICY_INSTRUMENTS.reduce((sum, device) => sum + device.size_bytes, 0);
 }
+
+/**
+ * SpicyLab's own effects. The engine has carried these eleven for a while;
+ * here they get the names the program calls them by, so the browser lists them
+ * as SpicyLab's own devices rather than as anonymous processors. `kind` is the
+ * engine's key and never changes: an old project's chain loads as it was.
+ *
+ * `size_bytes` is what the Windows installer counts, as with the instruments.
+ */
+export type SpicyEffect = {
+  id: string;
+  /** The engine's effect key. */
+  kind: string;
+  name: string;
+  blurb: string;
+  size_bytes: number;
+};
+
+export const SPICY_EFFECTS: SpicyEffect[] = [
+  {
+    id: "spicy.sieve",
+    kind: "filter",
+    name: "Pepper Sieve",
+    blurb: "Low, high or band pass: sift the top off, or keep only the air",
+    size_bytes: 320_000,
+  },
+  {
+    id: "spicy.season",
+    kind: "eq",
+    name: "Season EQ",
+    blurb: "Three bands: weight at the bottom, presence in the middle, air on top",
+    size_bytes: 410_000,
+  },
+  {
+    id: "spicy.heat",
+    kind: "comp",
+    name: "Heat Press",
+    blurb: "Presses the loud parts down so the whole part sits level",
+    size_bytes: 480_000,
+  },
+  {
+    id: "spicy.char",
+    kind: "dist",
+    name: "Char",
+    blurb: "Hard shaping for bite: guitars, basses and anything that should snarl",
+    size_bytes: 260_000,
+  },
+  {
+    id: "spicy.sundried",
+    kind: "sat",
+    name: "Sun Dried",
+    blurb: "Tape warmth that rounds the peaks and thickens the middle",
+    size_bytes: 240_000,
+  },
+  {
+    id: "spicy.mill",
+    kind: "crush",
+    name: "Pepper Mill",
+    blurb: "Grinds the bits down for coarse, digital grit",
+    size_bytes: 210_000,
+  },
+  {
+    id: "spicy.twinpour",
+    kind: "chorus",
+    name: "Twin Pour",
+    blurb: "A second copy, slightly behind and drifting, to widen the sound",
+    size_bytes: 300_000,
+  },
+  {
+    id: "spicy.echojar",
+    kind: "delay",
+    name: "Echo Jar",
+    blurb: "Repeats with feedback and a tone control on the tail",
+    size_bytes: 340_000,
+  },
+  {
+    id: "spicy.smokeroom",
+    kind: "reverb",
+    name: "Smoke Room",
+    blurb: "Puts the sound in a room: decay, damping and a pre-delay",
+    size_bytes: 520_000,
+  },
+  {
+    id: "spicy.pulse",
+    kind: "trem",
+    name: "Pulse",
+    blurb: "Level that beats against the tempo, or faster",
+    size_bytes: 180_000,
+  },
+  {
+    id: "spicy.roof",
+    kind: "limiter",
+    name: "Hot Roof",
+    blurb: "Catches the peaks at a ceiling you set, for the master bus",
+    size_bytes: 190_000,
+  },
+];
+
+/** The SpicyLab name for an effect the engine knows by `kind`. */
+export function spicyEffectOf(kind: string): SpicyEffect | null {
+  return SPICY_EFFECTS.find((effect) => effect.kind === kind) ?? null;
+}
+
+/** The name to show for an effect kind: SpicyLab's, else the engine's own. */
+export function effectName(kind: string, fallback: string): string {
+  return spicyEffectOf(kind)?.name ?? fallback;
+}
+
+/** Bytes all of SpicyLab's own effects take together. */
+export function effectBytes(): number {
+  return SPICY_EFFECTS.reduce((sum, effect) => sum + effect.size_bytes, 0);
+}

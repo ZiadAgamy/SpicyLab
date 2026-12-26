@@ -15,7 +15,7 @@ import { ACTION_WEIGHT } from "../lib/icons";
 import { Fader, Slider } from "./Controls";
 import Browser from "./Browser";
 import type { ApplyTarget } from "./ClipEditor";
-import { SPICY_INSTRUMENTS, deviceOf } from "../lib/devices";
+import type { SpicyDevice, SpicyEffect } from "../lib/devices";
 import InstrumentPanel from "./InstrumentPanel";
 import PianoRoll from "./PianoRoll";
 
@@ -49,6 +49,10 @@ type Props = {
   onAddPlugin: (channel: string, plugin: api.VstInfo) => void;
   /** Put a sample from the browser on the timeline. */
   onSample: (path: string) => void;
+  /** Load one of SpicyLab's own instruments on a track. */
+  onDevice: (trackId: string, device: SpicyDevice) => void;
+  /** Put one of SpicyLab's own effects on a channel. */
+  onEffect: (channel: string, effect: SpicyEffect) => void;
   /** The sample the clip editor is working on, when one was clicked. */
   browserPick: api.SampleEntry | null;
   onPick: (sample: api.SampleEntry | null) => void;
@@ -138,6 +142,8 @@ export default function Mixer({
   onVst,
   onAddPlugin,
   onSample,
+  onDevice,
+  onEffect,
   browserPick,
   onPick,
   editClip,
@@ -226,6 +232,8 @@ export default function Mixer({
             selectedTrack={selected}
             onAdd={onAddPlugin}
             onSample={onSample}
+            onDevice={onDevice}
+            onEffect={onEffect}
             pick={browserPick}
             onPick={onPick}
             clip={editClip}
@@ -238,27 +246,6 @@ export default function Mixer({
         )}
         {tab === "keys" && instrument && (
           <div className="dbody-keys-wrap">
-            <div className="ip-device-strip">
-              <span className="ip-device-title">SpicyLab instruments</span>
-              {SPICY_INSTRUMENTS.map((item) => {
-                const on = deviceOf(instrument.synth)?.id === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    className={`ip-device${on ? " on" : ""}`}
-                    onClick={() =>
-                      onUpdateTrack(instrument.id, {
-                        synth: { ...instrument.synth, ...item.synth },
-                      })
-                    }
-                    title={item.blurb}
-                  >
-                    <b>{item.name}</b>
-                    <span>{item.blurb}</span>
-                  </button>
-                );
-              })}
-            </div>
           <div className="dbody-keys">
             <InstrumentPanel
               track={instrument}
