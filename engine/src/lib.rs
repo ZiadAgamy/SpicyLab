@@ -972,7 +972,11 @@ impl EngineHandle {
         end_beat: f64,
         master: bool,
     ) -> Result<Rendered, String> {
-        self.set_project(project.clone())?;
+        if master {
+            self.set_project(project.clone())?;
+        } else {
+            self.stage(project)?;
+        }
         let snapshot = self.shared.snapshot.lock().unwrap().clone();
         let sr = self.status.sample_rate;
         let sr_f = sr as f32;
@@ -1250,6 +1254,21 @@ impl EngineHandle {
         let path = self.project_path();
         let stored = self.save_to(&mut project, &path)?;
         Ok(stored)
+    }
+
+    /// Put a project into the engine without saving it: the mixer runs it, but
+    /// the file on disk is left alone. Rendering a stem uses this, so exporting
+    /// a track can never write a half-muted version of the song back to disk.
+    fn stage(&self, project: &Project) -> Result<(), String> {
+        let mut project = project.clone();
+        project.schema = project::SCHEMA;
+        project.tempo = project.tempo.clamp(20.0, 300.0);
+        self.load_media(&project)?;
+        self.rebuild_snapshot(&project);
+        self.sync_vst(&project);
+        self.set_tempo(project.tempo);
+        self.set_master_gain(project.master_gain);
+        Ok(())
     }
 
     /// Start a new project at `path`: the file is written there and becomes
