@@ -147,6 +147,9 @@ struct TrackPlan {
     pan: f32,
     /// The whole effect chain for this channel.
     fx: fx::FxSet,
+    /// Automation points for gain and pan, sorted by beat.
+    gain_lane: Vec<(f64, f32)>,
+    pan_lane: Vec<(f64, f32)>,
     synth: Option<SynthSettings>,
     sample: Option<SamplePlan>,
     clips: Vec<PlayClip>,
@@ -1204,6 +1207,18 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         ]);
     }
 
+    let lane = |param: &str| -> Vec<(f64, f32)> {
+        let mut points: Vec<(f64, f32)> = track
+            .automation
+            .iter()
+            .filter(|lane| lane.param == param)
+            .flat_map(|lane| lane.points.iter())
+            .map(|point| (point.beat, point.value))
+            .collect();
+        points.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        points
+    };
+
     TrackPlan {
         id: track.id.clone(),
         gain: if audible { track.gain.clamp(0.0, 2.0) } else { 0.0 },
@@ -1213,7 +1228,31 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         sample,
         clips,
         notes,
+        gain_lane: lane("gain"),
+        pan_lane: lane("pan"),
     }
+}
+
+/// The value of an automation lane at a beat, held flat before the first point
+/// and after the last, straight between two points.
+fn lane_value(points: &[(f64, f32)], beat: f64) -> Option<f32> {
+    let first = points.first()?;
+    if beat <= first.0 {
+        return Some(first.1);
+    }
+    let last = points.last()?;
+    if beat >= last.0 {
+        return Some(last.1);
+    }
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if beat >= a.0 && beat <= b.0 {
+            let span = (b.0 - a.0).max(1e-9);
+            let t = ((beat - a.0) / span) as f32;
+            return Some(a.1 + (b.1 - a.1) * t);
+        }
+    }
+    Some(last.1)
 }
 
 /// The project name is the file name, so the header and the window agree.
@@ -1652,11 +1691,30 @@ fn mix_tracks(
                 let pan = plan.pan;
                 let left_gain = gain * ((1.0 - pan) * 0.5).sqrt();
                 let right_gain = gain * ((1.0 + pan) * 0.5).sqrt();
+                let automated = !plan.gain_lane.is_empty() || !plan.pan_lane.is_empty();
                 let mut peak = 0.0f32;
                 for (index, sample) in mono.iter().enumerate() {
                     let value = *sample;
-                    left[index] += value * left_gain;
-                    right[index] += value * right_gain;
+                    if automated {
+                        // Automation is followed sample by sample, so a ramp is
+                        // a ramp and not a staircase of blocks.
+                        let beat = anchor_beats
+                            + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
+                        let gain = match lane_value(&plan.gain_lane, beat) {
+                            Some(value) => plan.gain * value.clamp(0.0, 2.0) * master_gain,
+                            None => gain,
+                        };
+                        let pan = lane_value(&plan.pan_lane, beat)
+                            .map(|value| value.clamp(-1.0, 1.0))
+                            .unwrap_or(pan);
+                        let left_gain = gain * ((1.0 - pan) * 0.5).sqrt();
+                        let right_gain = gain * ((1.0 + pan) * 0.5).sqrt();
+                        left[index] += value * left_gain;
+                        right[index] += value * right_gain;
+                    } else {
+                        left[index] += value * left_gain;
+                        right[index] += value * right_gain;
+                    }
                     if value.abs() > peak {
                         peak = value.abs();
                     }

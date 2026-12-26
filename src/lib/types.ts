@@ -47,6 +47,10 @@ export type Track = {
   sample?: Sample | null;
   /** The built-in effects on this channel, in processing order. */
   fx: FxSlot[];
+  /** Automation lanes for this channel. */
+  automation: AutomationLane[];
+  /** Whether the arrangement is showing this channel's automation lane. */
+  show_automation: boolean;
 };
 
 /** One note in a MIDI clip. `start` and `length` are in beats. */
@@ -92,6 +96,18 @@ export type MediaAsset = {
   source_rate: number;
   duration_sec: number;
   peaks: [number, number][];
+};
+
+export type AutomationPoint = {
+  /** Position on the timeline, in beats. */
+  beat: number;
+  /** 0..2 for gain (1 is unity), -1..1 for pan. */
+  value: number;
+};
+
+export type AutomationLane = {
+  param: "gain" | "pan";
+  points: AutomationPoint[];
 };
 
 export type FxSlot = {

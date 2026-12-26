@@ -18,6 +18,8 @@ type Props = {
   onReorder: (from: number, to: number) => void;
   armed: string | null;
   onArm: (id: string) => void;
+  /** Show or hide this track's automation lane. */
+  onAutomation: (id: string) => void;
   onAdd: (kind: TrackKind) => void;
   onTrackMenu: (trackId: string, x: number, y: number) => void;
 };
@@ -34,6 +36,7 @@ export default function TrackHeaders({
   onReorder,
   armed,
   onArm,
+  onAutomation,
   onTrackMenu,
 }: Props) {
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -171,6 +174,21 @@ export default function TrackHeaders({
                 title="Solo"
               >
                 S
+              </button>
+              <button
+                className={`a${track.show_automation ? " on" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onAutomation(track.id);
+                }}
+                title={
+                  track.show_automation
+                    ? "Hide the volume automation lane"
+                    : "Show the volume automation lane"
+                }
+                aria-label="Automation lane"
+              >
+                A
               </button>
             </span>
             <button

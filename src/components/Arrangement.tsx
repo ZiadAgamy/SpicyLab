@@ -8,7 +8,7 @@ import {
 } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { TransportState } from "../lib/api";
-import type { Clip, Project, SnapMode, Track } from "../lib/types";
+import type { AutomationPoint, Clip, Project, SnapMode, Track } from "../lib/types";
 import { BEATS_PER_BAR, clipLengthBeats, isMidiClip, projectEndBeat, snapBeat } from "../lib/types";
 import { anchorScrollLeft, beatUnderPointer, zoomFromWheel } from "../lib/zoom";
 import Waveform from "./Waveform";
@@ -41,7 +41,14 @@ type Props = {
   onCreateMidi: (trackId: string, beat: number) => void;
   onClipMenu: (clipId: string, trackId: string, x: number, y: number) => void;
   onZoom: (pxPerBeat: number) => void;
+  /** Replace a track's volume automation points. */
+  onAutomation: (trackId: string, points: AutomationPoint[]) => void;
 };
+
+/** The volume lane's points for a track, if it has any. */
+function gainPoints(track: Track): AutomationPoint[] {
+  return track.automation.find((lane) => lane.param === "gain")?.points ?? [];
+}
 
 function positionLabel(startBeat: number): string {
   const bar = Math.floor(startBeat / BEATS_PER_BAR) + 1;
@@ -117,6 +124,7 @@ export default function Arrangement({
   onCreateMidi,
   onClipMenu,
   onZoom,
+  onAutomation,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const lanesRef = useRef<HTMLDivElement | null>(null);
@@ -149,6 +157,7 @@ export default function Arrangement({
     Math.ceil((playheadBeat + 8) / BEATS_PER_BAR) * BEATS_PER_BAR
   );
   const bars = Math.ceil(endBeat / BEATS_PER_BAR);
+  const totalWidth = bars * barWidth;
   const contentWidth = endBeat * pxPerBeat;
   const playheadX = playheadBeat * pxPerBeat;
 
@@ -349,6 +358,91 @@ export default function Arrangement({
     window.addEventListener("pointerup", onPointerUp);
   };
 
+  // Automation: a click on the lane adds a point, dragging a point moves it,
+  // right-click on a point removes it. Points are held in place while dragging
+  // and sorted when the drag ends, so the dragged point keeps its identity.
+  const autoDragRef = useRef<{ trackId: string; index: number } | null>(null);
+
+  const autoPointAt = (event: React.PointerEvent, element: Element) => {
+    const rect = element.getBoundingClientRect();
+    const beat = Math.max(0, (event.clientX - rect.left) / pxPerBeat);
+    const value = Math.max(0, Math.min(2, 2 * (1 - (event.clientY - rect.top) / rect.height)));
+    return { beat: snapBeat(beat, snap), value: Math.round(value * 100) / 100 };
+  };
+
+  const addAutoPoint = (event: React.PointerEvent<HTMLDivElement>, track: Track) => {
+    // Only a left click adds a point; the right button removes one.
+    if (event.button !== 0) return;
+    const point = autoPointAt(event, event.currentTarget);
+    const points = [...gainPoints(track), point].sort((a, b) => a.beat - b.beat);
+    onAutomation(track.id, points);
+  };
+
+  const beginAutoDrag = (
+    event: React.PointerEvent<HTMLDivElement>,
+    track: Track,
+    index: number
+  ) => {
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    autoDragRef.current = { trackId: track.id, index };
+  };
+
+  const moveAutoDrag = (event: React.PointerEvent<HTMLDivElement>, track: Track) => {
+    const drag = autoDragRef.current;
+    const lane = event.currentTarget.parentElement;
+    if (!drag || drag.trackId !== track.id || !lane) return;
+    const point = autoPointAt(event, lane);
+    const points = gainPoints(track).slice();
+    points[drag.index] = point;
+    onAutomation(track.id, points);
+  };
+
+  const endAutoDrag = (track: Track) => {
+    if (!autoDragRef.current) return;
+    autoDragRef.current = null;
+    onAutomation(
+      track.id,
+      gainPoints(track)
+        .slice()
+        .sort((a, b) => a.beat - b.beat)
+    );
+  };
+
+  const removeAutoPoint = (event: React.MouseEvent, track: Track, index: number) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const points = gainPoints(track).filter((_, position) => position !== index);
+    onAutomation(track.id, points);
+  };
+
+  /** Right-click anywhere on the lane removes the point under the cursor. */
+  const removeNearestPoint = (event: React.MouseEvent<HTMLDivElement>, track: Track) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const points = gainPoints(track);
+    let best = -1;
+    let bestDistance = 14;
+    points.forEach((point, index) => {
+      const dx = point.beat * pxPerBeat - x;
+      const dy = (1 - point.value / 2) * rect.height - y;
+      const distance = Math.hypot(dx, dy);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = index;
+      }
+    });
+    if (best >= 0) {
+      onAutomation(
+        track.id,
+        points.filter((_, position) => position !== best)
+      );
+    }
+  };
+
   const clipHeight = Math.max(24, laneHeight - 12);
   const waveHeight = Math.max(10, clipHeight - 22);
 
@@ -385,6 +479,8 @@ export default function Arrangement({
                 }`}
                 onPointerDown={(event) => {
                   onSelectTrack(track.id);
+                  // In automation mode the lane edits points, not the playhead.
+                  if (track.show_automation) return;
                   onSeek(snapBeat(beatAt(event.clientX), snap));
                 }}
                 onDoubleClick={(event) => {
@@ -397,6 +493,52 @@ export default function Arrangement({
                     : undefined
                 }
               >
+                {track.show_automation && (
+                  <div
+                    className="auto-lane"
+                    onPointerDown={(event) => {
+                      event.stopPropagation();
+                      onSelectTrack(track.id);
+                      addAutoPoint(event, track);
+                    }}
+                    onContextMenu={(event) => removeNearestPoint(event, track)}
+                  >
+                    <svg
+                      className="auto-line-svg"
+                      viewBox="0 0 1000 100"
+                      preserveAspectRatio="none"
+                    >
+                      <polyline
+                        className="auto-line"
+                        vectorEffect="non-scaling-stroke"
+                        points={gainPoints(track)
+                          .map((point) => {
+                            const x =
+                              totalWidth > 0
+                                ? ((point.beat * pxPerBeat) / totalWidth) * 1000
+                                : 0;
+                            return `${x},${(1 - point.value / 2) * 100}`;
+                          })
+                          .join(" ")}
+                      />
+                    </svg>
+                    {gainPoints(track).map((point, index) => (
+                      <div
+                        key={`${point.beat}-${index}`}
+                        className="auto-point"
+                        style={{
+                          left: point.beat * pxPerBeat,
+                          top: `${(1 - point.value / 2) * 100}%`,
+                        }}
+                        onPointerDown={(event) => beginAutoDrag(event, track, index)}
+                        onPointerMove={(event) => moveAutoDrag(event, track)}
+                        onPointerUp={() => endAutoDrag(track)}
+                        onContextMenu={(event) => removeAutoPoint(event, track, index)}
+                        title={`Volume ${Math.round(point.value * 100)}% at beat ${point.beat.toFixed(2)}`}
+                      />
+                    ))}
+                  </div>
+                )}
                 {project.clips
                   .filter((clip) => clip.track_id === track.id)
                   .map((clip) => {

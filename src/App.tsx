@@ -59,6 +59,8 @@ function makeTrack(kind: TrackKind, index: number): Track {
       octave: 0,
     },
     fx: [],
+    automation: [],
+    show_automation: false,
   };
 }
 
@@ -1495,6 +1497,10 @@ export default function App() {
           onMove={moveTrack}
           onReorder={reorderTracks}
           armed={armed}
+          onAutomation={(id) => {
+            const track = project?.tracks.find((t) => t.id === id);
+            if (track) updateTrack(id, { show_automation: !track.show_automation });
+          }}
           onArm={(id) => setArmed((current) => (current === id ? null : id))}
           onAdd={addTrack}
           onTrackMenu={openTrackMenu}
@@ -1503,7 +1509,17 @@ export default function App() {
           project={project}
           transport={transport}
           pxPerBeat={pxPerBeat}
-          onZoom={setPxPerBeat}
+          onAutomation={(trackId, points) => {
+          const track = project?.tracks.find((t) => t.id === trackId);
+          if (!track) return;
+          const others = track.automation.filter((lane) => lane.param !== "gain");
+          updateTrack(trackId, {
+            // An emptied lane is dropped, so a track with no points carries
+            // nothing in the file.
+            automation: points.length === 0 ? others : [...others, { param: "gain", points }],
+          });
+        }}
+        onZoom={setPxPerBeat}
           snap={snap}
           selectedClip={selectedClip}
           selectedTrack={selectedTrack}

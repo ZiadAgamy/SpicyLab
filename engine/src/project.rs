@@ -87,6 +87,22 @@ impl Default for Delay {
     }
 }
 
+/// One point on an automation lane: a value at a beat.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutomationPoint {
+    pub beat: f64,
+    pub value: f32,
+}
+
+/// A lane of automation for one parameter. Only "gain" and "pan" are followed
+/// today; an unknown parameter is kept in the file untouched.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutomationLane {
+    pub param: String,
+    #[serde(default)]
+    pub points: Vec<AutomationPoint>,
+}
+
 /// One effect in a channel's chain: which effect, whether it is on, and its
 /// named parameters. The engine reads them by name, so adding a parameter to an
 /// effect never needs a schema change.
@@ -164,6 +180,12 @@ pub struct Track {
     /// The built-in effects on this channel, in processing order.
     #[serde(default)]
     pub fx: Vec<FxSlot>,
+    /// Automation lanes for this channel.
+    #[serde(default)]
+    pub automation: Vec<AutomationLane>,
+    /// Whether the arrangement shows this channel's automation lane.
+    #[serde(default)]
+    pub show_automation: bool,
 }
 
 impl Default for Track {
@@ -183,6 +205,8 @@ impl Default for Track {
             synth: Synth::default(),
             sample: None,
             fx: Vec::new(),
+            automation: Vec::new(),
+            show_automation: false,
         }
     }
 }
