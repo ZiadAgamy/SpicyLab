@@ -221,11 +221,13 @@ export default function Options({
               <p className="modal-heading">Timeline zoom</p>
               <div className="opt-zoom">
                 <input
+                  className="opt-range"
                   type="range"
                   min={8}
                   max={120}
                   step={1}
                   value={Math.round(zoom)}
+                  style={{ "--fill": `${Math.round(((zoom - 8) / 112) * 100)}%` } as React.CSSProperties}
                   onChange={(event) => onPreviewZoom(Number(event.target.value))}
                 />
                 <span className="opt-zoom-value">{Math.round(zoom)} px/beat</span>

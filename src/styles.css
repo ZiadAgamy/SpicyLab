@@ -3860,9 +3860,51 @@ select,
   align-items: center;
   gap: 12px;
 }
-.opt-zoom input[type="range"] {
+/* The popup's slider is the mixer fader, laid on its side: a 2px slot, the
+   part already travelled filled in the app's red, and the same bone cap with
+   its two grip lines as the handle. Nothing here is a browser default. */
+.modal-options input[type="range"].opt-range {
+  -webkit-appearance: none;
+  appearance: none;
   flex: 1 1 auto;
-  accent-color: var(--red);
+  height: 22px;
+  background: transparent;
+  cursor: ew-resize;
+}
+.modal-options input[type="range"].opt-range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    var(--red) 0 var(--fill, 0%),
+    var(--led-off) var(--fill, 0%) 100%
+  );
+}
+.modal-options input[type="range"].opt-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 22px;
+  margin-top: -10px;
+  border-radius: 1px;
+  background-color: var(--bone-dim);
+  background-image: linear-gradient(
+    to bottom,
+    transparent 0 7px,
+    var(--bone-mute) 7px 8px,
+    transparent 8px 13px,
+    var(--bone-mute) 13px 14px,
+    transparent 14px 22px
+  );
+}
+.modal-options input[type="range"].opt-range:hover::-webkit-slider-thumb {
+  background-color: var(--bone);
+}
+.modal-options input[type="range"].opt-range:active::-webkit-slider-thumb {
+  background-color: var(--bone);
+}
+.modal-options input[type="range"].opt-range:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 2px;
 }
 .opt-zoom-value {
   min-width: 92px;
@@ -3870,4 +3912,8 @@ select,
   font-size: 11px;
   color: var(--txt2);
   text-align: right;
+}
+
+.modal-quit {
+  width: min(440px, 80vw);
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./lib/api";
 import type { EngineStatus, TransportState } from "./lib/api";
 import type {
@@ -38,6 +39,7 @@ import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
 import { MenuStrip } from "./components/MenuBar";
 import Options, { type OptionsCategory } from "./components/Options";
+import QuitConfirm from "./components/QuitConfirm";
 import type { MenuBarPosition, MenuBarStyle } from "./components/MenuBar";
 import type { SpicyDevice, SpicyEffect } from "./lib/devices";
 import { newFxSlot } from "./lib/fx";
@@ -192,6 +194,11 @@ export default function App() {
   const [grid, setGrid] = useState<SnapMode>("bar");
   const [busy, setBusy] = useState(false);
   const [saveState, setSaveState] = useState("not saved yet");
+  // The header already tracks whether what is on screen is written out; the close
+  // guard reads that too, so a change made by a path that skips applyProject still asks.
+  const saveStateRef = useRef(saveState);
+  saveStateRef.current = saveState;
+  const isDirty = () => dirtyRef.current || !saveStateRef.current.startsWith("saved");
   const [meters, setMeters] = useState<Record<string, number>>({});
   const [masterDb, setMasterDb] = useState(-60);
   const [metronome, setMetronome] = useState(false);
@@ -252,8 +259,14 @@ export default function App() {
     };
   }, []);
 
+  /** True while the project on screen differs from what is on disk. */
+  const dirtyRef = useRef(false);
+  const closingRef = useRef(false);
+  const [quitAsk, setQuitAsk] = useState(false);
+
   const applyProject = useCallback((next: Project) => {
     projectRef.current = next;
+    dirtyRef.current = true;
     setProject(next);
   }, []);
 
@@ -270,6 +283,7 @@ export default function App() {
     api
       .projectSave(current)
       .then(() => {
+        dirtyRef.current = false;
         const now = new Date();
         setSaveState(
           `saved ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`
@@ -278,12 +292,70 @@ export default function App() {
       .catch((e) => setSaveState(`not saved: ${String(e)}`));
   }, []);
 
+  /** Leave the app for good: close() runs again, this time with the guard open. */
+  const finishQuit = useCallback(() => {
+    closingRef.current = true;
+    void getCurrentWindow().close();
+  }, []);
+
+  const quitSave = useCallback(async () => {
+    const current = projectRef.current;
+    if (current) {
+      try {
+        await api.projectSave(current);
+        dirtyRef.current = false;
+      } catch (e) {
+        // It did not save, so do not quit and lose it: say so and stay.
+        setError(String(e));
+        setQuitAsk(false);
+        return;
+      }
+    }
+    finishQuit();
+  }, [finishQuit]);
+
+  /** True when closing now would throw away work the project file does not have. */
+  /** (kept next to the close handlers so both quit routes use one rule.) */
+
+  // Closing the window, or Ctrl+Q, asks first when there is unsaved work.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    void getCurrentWindow()
+      .onCloseRequested((event) => {
+        if (closingRef.current || !isDirty()) return;
+        event.preventDefault();
+        setQuitAsk(true);
+      })
+      .then((fn) => {
+        if (gone) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "q") return;
+      event.preventDefault();
+      if (!isDirty()) {
+        finishQuit();
+        return;
+      }
+      setQuitAsk(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      gone = true;
+      window.removeEventListener("keydown", onKey);
+      unlisten?.();
+    };
+  }, [finishQuit]);
+
   /** Write the project out and hand it to the engine. */
   const persist = useCallback((next: Project) => {
     setSaveState("saving…");
     api
       .projectSave(next)
       .then(() => {
+        dirtyRef.current = false;
         const now = new Date();
         setSaveState(
           `saved ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`
@@ -321,6 +393,8 @@ export default function App() {
         if (!alive) return;
         setStatus(engine);
         applyProject(loaded);
+        // Opening the project is not a change to it: nothing to ask about yet.
+        dirtyRef.current = false;
         if (loaded.media.length > 0 || loaded.tracks.length > 0) setSaveState("saved");
         setError(null);
       })
@@ -1155,6 +1229,7 @@ export default function App() {
       const path = await api.pickOpenProject();
       if (!path) return;
       const opened = await api.projectOpen(path);
+      dirtyRef.current = false;
       setProject(opened);
       setNotice(`Opened ${opened.name}`);
     } catch (reason) {
@@ -1995,6 +2070,12 @@ export default function App() {
       )}
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <QuitConfirm
+        open={quitAsk}
+        onSave={() => void quitSave()}
+        onDiscard={finishQuit}
+        onCancel={() => setQuitAsk(false)}
+      />
       {optionsOpen && (
         <Options
           initialCategory={optionsCategory}
