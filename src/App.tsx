@@ -36,7 +36,8 @@ import ColorPalette from "./components/ColorPalette";
 import type { ApplyTarget } from "./components/ClipEditor";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
-import { MENU_POSITIONS, MENU_STYLES, MenuStrip } from "./components/MenuBar";
+import { MenuStrip } from "./components/MenuBar";
+import Options, { type OptionsCategory } from "./components/Options";
 import type { MenuBarPosition, MenuBarStyle } from "./components/MenuBar";
 import type { SpicyDevice, SpicyEffect } from "./lib/devices";
 import { newFxSlot } from "./lib/fx";
@@ -125,14 +126,6 @@ export default function App() {
       return "strip";
     }
   });
-  const chooseMenuStyle = useCallback((style: MenuBarStyle) => {
-    setMenuStyle(style);
-    try {
-      localStorage.setItem("spicylab.menubar.v2", style);
-    } catch {
-      // a webview without storage keeps the choice for this session only
-    }
-  }, []);
   // Where the command strip sits: top of the window, under the transport, or
   // at the foot of the arrangement over the mixer.
   const [menuPosition, setMenuPosition] = useState<MenuBarPosition>(() => {
@@ -144,14 +137,6 @@ export default function App() {
       return "strip";
     }
   });
-  const chooseMenuPosition = useCallback((position: MenuBarPosition) => {
-    setMenuPosition(position);
-    try {
-      localStorage.setItem("spicylab.menubar.pos", position);
-    } catch {
-      // session only, as above
-    }
-  }, []);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
   // Bumped when the setup wizard closes, so the browser re-reads which devices
@@ -169,6 +154,39 @@ export default function App() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
   const [pxPerBeat, setPxPerBeat] = useState(16);
+  // The Options popup. It previews on the live window while it is open, so a
+  // snapshot of what was in use is kept to put back on Cancel; Apply keeps it.
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [optionsCategory, setOptionsCategory] = useState<OptionsCategory>("menubar");
+  const optionsSnapshot = useRef<{ style: MenuBarStyle; position: MenuBarPosition; zoom: number } | null>(null);
+  const openOptions = useCallback(
+    (category: OptionsCategory) => {
+      optionsSnapshot.current = { style: menuStyle, position: menuPosition, zoom: pxPerBeat };
+      setOptionsCategory(category);
+      setOptionsOpen(true);
+    },
+    [menuStyle, menuPosition, pxPerBeat],
+  );
+  const applyOptions = useCallback(() => {
+    try {
+      localStorage.setItem("spicylab.menubar.v2", menuStyle);
+      localStorage.setItem("spicylab.menubar.pos", menuPosition);
+    } catch {
+      // a webview without storage keeps the choice for this session only
+    }
+    optionsSnapshot.current = null;
+    setOptionsOpen(false);
+  }, [menuStyle, menuPosition]);
+  const cancelOptions = useCallback(() => {
+    const snap = optionsSnapshot.current;
+    if (snap) {
+      setMenuStyle(snap.style);
+      setMenuPosition(snap.position);
+      setPxPerBeat(snap.zoom);
+    }
+    optionsSnapshot.current = null;
+    setOptionsOpen(false);
+  }, []);
   const [snap, setSnap] = useState<SnapMode>("bar");
   // the grid the magnet goes back to when it is switched on again
   const [grid, setGrid] = useState<SnapMode>("bar");
@@ -1892,18 +1910,9 @@ export default function App() {
         { label: "Setup wizard", onSelect: () => setSetupOpen(true), hint: "Audio, library and a starting project" },
         { label: "Audio device", disabled: true, hint: "Not built yet: device picker in settings" },
         { label: "Buffer size", disabled: true, hint: "Not built yet: settings panel" },
-        { label: "Mic input", onSelect: () => setSettingsOpen(true) },
+        { label: "Mic input", onSelect: () => openOptions("audio"), hint: "Which capture device recording uses" },
         { label: "Metronome", onSelect: () => void setMetronome(!(transport?.metronome ?? false)) },
-        ...MENU_STYLES.map((style) => ({
-          label: `${menuStyle === style.value ? "✓ " : ""}Menu bar: ${style.label}`,
-          onSelect: () => chooseMenuStyle(style.value),
-          hint: style.hint,
-        })),
-        ...MENU_POSITIONS.map((position) => ({
-          label: `${menuPosition === position.value ? "✓ " : ""}Menu bar position: ${position.label}`,
-          onSelect: () => chooseMenuPosition(position.value),
-          hint: position.hint,
-        })),
+        { label: "Preferences…", onSelect: () => openOptions("menubar"), hint: "Menu bar shape and position, audio input, timeline zoom" },
         { label: "Tempo", disabled: true, hint: "Set it from the counter in the top bar" },
       ],
     },
@@ -1986,6 +1995,19 @@ export default function App() {
       )}
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      {optionsOpen && (
+        <Options
+          initialCategory={optionsCategory}
+          menuStyle={menuStyle}
+          menuPosition={menuPosition}
+          zoom={pxPerBeat}
+          onPreviewStyle={setMenuStyle}
+          onPreviewPosition={setMenuPosition}
+          onPreviewZoom={setPxPerBeat}
+          onApply={applyOptions}
+          onCancel={cancelOptions}
+        />
+      )}
       <FxRack
         target={fxTarget}
         title={
