@@ -39,20 +39,35 @@ function isBlack(pitch: number): boolean {
   return BLACK.includes(((pitch % 12) + 12) % 12);
 }
 
+/** The piano roll's own grid: finer than the arrangement's, so a click lands
+ * on a free step instead of inside the note just written. */
+const SNAP_ORDER: SnapMode[] = ["half", "beat", "bar"];
+const SNAP_LABEL: Record<SnapMode, string> = {
+  half: "1/16",
+  beat: "1/8",
+  bar: "1/4",
+  off: "off",
+};
+
+function nextSnap(mode: SnapMode): SnapMode {
+  const at = SNAP_ORDER.indexOf(mode);
+  return SNAP_ORDER[(at + 1) % SNAP_ORDER.length];
+}
+
 export default function PianoRoll({
   clip,
   track,
   tempo,
-  snap,
-  grid,
-  onToggleSnap,
-  onCycleSnap,
   playheadBeat,
   onNotes,
 }: Props) {
   const notes = useMemo(() => clip.notes ?? [], [clip.notes]);
   const clipBeats = Math.max(1, clipLengthBeats(clip, tempo));
-  const step = snapStep(snap);
+  // The editor keeps its own grid, at a sixteenth by default. It starts there
+  // rather than following the arrangement, where a bar of snap would make
+  // every click inside that bar land on the note already there.
+  const [snapMode, setSnapMode] = useState<SnapMode>("half");
+  const step = snapStep(snapMode);
   // The editor has its own scale: a short pattern opens filling the whole
   // dock, and the +/- buttons zoom from there. It does not follow the
   // arrangement, where four beats can be 60 pixels wide.
@@ -269,22 +284,22 @@ export default function PianoRoll({
           double-click or right-click a note to delete
         </span>
         <button
-          className={`abtn magnet${snap !== "off" ? " on" : ""}`}
-          onClick={onToggleSnap}
+          className={`abtn magnet${snapMode !== "off" ? " on" : ""}`}
+          onClick={() => setSnapMode(snapMode === "off" ? "half" : "off")}
           title={
-            snap === "off"
+            snapMode === "off"
               ? "Magnet off: notes move freely"
-              : `Magnet on: notes snap to the ${snap} grid`
+              : `Magnet on: notes snap to the ${SNAP_LABEL[snapMode]} grid`
           }
         >
-          <Magnet size={11} weight={stateWeight(snap !== "off")} />
+          <Magnet size={11} weight={stateWeight(snapMode !== "off")} />
         </button>
         <button
-          className={`abtn snapunit${snap === "off" ? " dim" : ""}`}
-          onClick={onCycleSnap}
-          title={`Snap grid: ${grid} - click to cycle bar / beat / half`}
+          className={`abtn snapunit${snapMode === "off" ? " dim" : ""}`}
+          onClick={() => setSnapMode(nextSnap(snapMode))}
+          title={`Snap grid: ${SNAP_LABEL[snapMode]} - click to cycle 1/16, 1/8, 1/4`}
         >
-          <span className="mono">{grid}</span>
+          <span className="mono">{SNAP_LABEL[snapMode]}</span>
         </button>
         <span className="proll-zoom">
           <button
