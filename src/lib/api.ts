@@ -64,6 +64,12 @@ export const projectSavePacked = (path: string, project: Project) =>
 export const projectSave = (project: Project) => invoke<Project>("project_save", { project });
 export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });
 
+/** Hand the clip editor's rendered audio (a base64 WAV) to the engine, which
+ *  stores it in the project's media folder as a new asset. The sample in the
+ *  pack is never touched. */
+export const saveEditedAudio = (name: string, wavB64: string) =>
+  invoke<MediaAsset>("save_edited_audio", { name, wavB64 });
+
 /** A sample file that ships with the app, read from the samples folder. */
 export type SampleEntry = { pack: string; name: string; path: string; bytes: number };
 export const listSamples = () => invoke<SampleEntry[]>("list_samples");

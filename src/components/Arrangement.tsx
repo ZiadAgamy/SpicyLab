@@ -8,7 +8,14 @@ import {
 } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { TransportState } from "../lib/api";
-import type { AutomationPoint, Clip, Project, SnapMode, Track } from "../lib/types";
+import type {
+  AutoParam,
+  AutomationPoint,
+  Clip,
+  Project,
+  SnapMode,
+  Track,
+} from "../lib/types";
 import { BEATS_PER_BAR, clipLengthBeats, isMidiClip, projectEndBeat, snapBeat } from "../lib/types";
 import { anchorScrollLeft, beatUnderPointer, zoomFromWheel } from "../lib/zoom";
 import Waveform from "./Waveform";
@@ -41,13 +48,31 @@ type Props = {
   onCreateMidi: (trackId: string, beat: number) => void;
   onClipMenu: (clipId: string, trackId: string, x: number, y: number) => void;
   onZoom: (pxPerBeat: number) => void;
-  /** Replace a track's volume automation points. */
+  /** Replace the points of the lane the track is showing. */
   onAutomation: (trackId: string, points: AutomationPoint[]) => void;
+  /** Point the lane at another parameter. */
+  onAutoParam: (trackId: string, param: AutoParam) => void;
 };
 
-/** The volume lane's points for a track, if it has any. */
-function gainPoints(track: Track): AutomationPoint[] {
-  return track.automation.find((lane) => lane.param === "gain")?.points ?? [];
+/** Which parameter this track's lane is editing. */
+function laneParam(track: Track): AutoParam {
+  return track.auto_param ?? "gain";
+}
+
+/** The points of one lane of a track, if it has any. */
+function lanePoints(track: Track, param: AutoParam): AutomationPoint[] {
+  return track.automation.find((lane) => lane.param === param)?.points ?? [];
+}
+
+/** What the lane is showing, for its buttons and its point labels. */
+function laneLabel(param: AutoParam): string {
+  if (param === "attack") return "Attack";
+  if (param === "release") return "Release";
+  return "Volume";
+}
+
+function laneValue(param: AutoParam, value: number): string {
+  return param === "gain" ? `${Math.round(value * 100)}%` : `${value.toFixed(2)} s`;
 }
 
 function positionLabel(startBeat: number): string {
@@ -125,6 +150,7 @@ export default function Arrangement({
   onClipMenu,
   onZoom,
   onAutomation,
+  onAutoParam,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const lanesRef = useRef<HTMLDivElement | null>(null);
@@ -374,7 +400,9 @@ export default function Arrangement({
     // Only a left click adds a point; the right button removes one.
     if (event.button !== 0) return;
     const point = autoPointAt(event, event.currentTarget);
-    const points = [...gainPoints(track), point].sort((a, b) => a.beat - b.beat);
+    const points = [...lanePoints(track, laneParam(track)), point].sort(
+      (a, b) => a.beat - b.beat
+    );
     onAutomation(track.id, points);
   };
 
@@ -393,7 +421,7 @@ export default function Arrangement({
     const lane = event.currentTarget.parentElement;
     if (!drag || drag.trackId !== track.id || !lane) return;
     const point = autoPointAt(event, lane);
-    const points = gainPoints(track).slice();
+    const points = lanePoints(track, laneParam(track)).slice();
     points[drag.index] = point;
     onAutomation(track.id, points);
   };
@@ -403,7 +431,7 @@ export default function Arrangement({
     autoDragRef.current = null;
     onAutomation(
       track.id,
-      gainPoints(track)
+      lanePoints(track, laneParam(track))
         .slice()
         .sort((a, b) => a.beat - b.beat)
     );
@@ -412,7 +440,9 @@ export default function Arrangement({
   const removeAutoPoint = (event: React.MouseEvent, track: Track, index: number) => {
     event.preventDefault();
     event.stopPropagation();
-    const points = gainPoints(track).filter((_, position) => position !== index);
+    const points = lanePoints(track, laneParam(track)).filter(
+      (_, position) => position !== index
+    );
     onAutomation(track.id, points);
   };
 
@@ -423,7 +453,7 @@ export default function Arrangement({
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    const points = gainPoints(track);
+    const points = lanePoints(track, laneParam(track));
     let best = -1;
     let bestDistance = 14;
     points.forEach((point, index) => {
@@ -513,7 +543,7 @@ export default function Arrangement({
                       <polyline
                         className="auto-line"
                         vectorEffect="non-scaling-stroke"
-                        points={gainPoints(track)
+                        points={lanePoints(track, laneParam(track))
                           .map((point) => {
                             const x =
                               totalWidth > 0
@@ -524,7 +554,7 @@ export default function Arrangement({
                           .join(" ")}
                       />
                     </svg>
-                    {gainPoints(track).map((point, index) => (
+                    {lanePoints(track, laneParam(track)).map((point, index) => (
                       <div
                         key={`${point.beat}-${index}`}
                         className="auto-point"
@@ -536,9 +566,31 @@ export default function Arrangement({
                         onPointerMove={(event) => moveAutoDrag(event, track)}
                         onPointerUp={() => endAutoDrag(track)}
                         onContextMenu={(event) => removeAutoPoint(event, track, index)}
-                        title={`Volume ${Math.round(point.value * 100)}% at beat ${point.beat.toFixed(2)}`}
+                        title={`${laneLabel(laneParam(track))} ${laneValue(
+                          laneParam(track),
+                          point.value
+                        )} at beat ${point.beat.toFixed(2)}`}
                       />
                     ))}
+                    <span
+                      className="auto-tabs"
+                      onPointerDown={(event) => event.stopPropagation()}
+                    >
+                      {(["gain", "attack", "release"] as AutoParam[]).map((param) => (
+                        <button
+                          key={param}
+                          className={`auto-tab${laneParam(track) === param ? " on" : ""}`}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onAutoParam(track.id, param);
+                          }}
+                          title={`Edit this track's ${laneLabel(param).toLowerCase()} lane`}
+                        >
+                          {laneLabel(param)}
+                        </button>
+                      ))}
+                    </span>
                   </div>
                 )}
                 {project.clips

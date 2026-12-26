@@ -119,6 +119,10 @@ fn default_on() -> bool {
     true
 }
 
+fn default_auto_param() -> String {
+    "gain".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sample {
     pub media_id: String,
@@ -205,6 +209,9 @@ pub struct Track {
     /// Whether the arrangement shows this channel's automation lane.
     #[serde(default)]
     pub show_automation: bool,
+    /// Which parameter that lane edits: "gain", "attack" or "release".
+    #[serde(default = "default_auto_param")]
+    pub auto_param: String,
     /// A VST3 plugin on this channel, when one is loaded.
     #[serde(default)]
     pub vst: Option<VstRef>,
@@ -229,6 +236,7 @@ impl Default for Track {
             fx: Vec::new(),
             automation: Vec::new(),
             show_automation: false,
+            auto_param: default_auto_param(),
             vst: None,
         }
     }
@@ -254,6 +262,45 @@ fn default_velocity() -> f32 {
 
 fn default_clip_kind() -> String {
     "audio".to_string()
+}
+
+/// The envelope a clip is played with: a level that rises over the attack,
+/// falls to the sustain level over the decay, holds there, and falls to silence
+/// over the release at the end of the clip. All four are absent by default,
+/// which is a flat, untouched clip.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipEnv {
+    pub attack_ms: f32,
+    pub decay_ms: f32,
+    /// Level held after the decay, 0..1 of the clip's own gain.
+    pub sustain: f32,
+    pub release_ms: f32,
+}
+
+impl Default for ClipEnv {
+    fn default() -> Self {
+        Self {
+            attack_ms: 0.0,
+            decay_ms: 0.0,
+            sustain: 1.0,
+            release_ms: 0.0,
+        }
+    }
+}
+
+impl ClipEnv {
+    /// True when the envelope would change anything at all.
+    pub fn active(&self) -> bool {
+        self.attack_ms > 0.5
+            || self.decay_ms > 0.5
+            || (self.sustain - 1.0).abs() > 0.001
+            || self.release_ms > 0.5
+    }
+}
+
+fn default_pitch_mode() -> String {
+    "keep".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -289,6 +336,41 @@ pub struct Clip {
     /// The tempo the source was recorded at.
     #[serde(default)]
     pub source_tempo: f64,
+    /// The level envelope the clip is played with, when it has one.
+    #[serde(default)]
+    pub env: Option<ClipEnv>,
+    /// Pitch shift in semitones. 0 plays the source as it is.
+    #[serde(default)]
+    pub pitch: f32,
+    /// "keep" holds the clip's length while the pitch moves; "length" lets the
+    /// clip get shorter as the pitch goes up, the way a tape does.
+    #[serde(default = "default_pitch_mode")]
+    pub pitch_mode: String,
+}
+
+impl Default for Clip {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            track_id: String::new(),
+            media_id: String::new(),
+            name: String::new(),
+            start_beat: 0.0,
+            source_offset_sec: 0.0,
+            duration_sec: 0.0,
+            gain: 1.0,
+            kind: "audio".to_string(),
+            length_beats: 0.0,
+            notes: Vec::new(),
+            stretch: 1.0,
+            mode: "stretch".to_string(),
+            follow_tempo: false,
+            source_tempo: 0.0,
+            env: None,
+            pitch: 0.0,
+            pitch_mode: "keep".to_string(),
+        }
+    }
 }
 
 fn default_stretch() -> f32 {

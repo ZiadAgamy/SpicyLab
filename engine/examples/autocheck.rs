@@ -99,6 +99,7 @@ fn main() {
         kind: "audio".to_string(),
         length_beats: 4.0,
         notes: Vec::new(),
+        ..Clip::default()
     };
     let project = Project {
         name: "auto".to_string(),

@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import * as api from "./lib/api";
 import type { EngineStatus, TransportState } from "./lib/api";
 import type {
+  AutoParam,
   Clip,
   MediaAsset,
   Note,
@@ -30,6 +31,7 @@ import FxRack from "./components/FxRack";
 import PluginPanel from "./components/PluginPanel";
 import SetupWizard from "./components/SetupWizard";
 import ColorPalette from "./components/ColorPalette";
+import type { ApplyTarget } from "./components/ClipEditor";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
 import ContextMenu from "./components/ContextMenu";
@@ -98,6 +100,8 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
+  /** The sample the clip editor is working on, when one was clicked. */
+  const [browserPick, setBrowserPick] = useState<api.SampleEntry | null>(null);
   const [dockTab, setDockTab] = useState<DockTab>("mixer");
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
@@ -255,6 +259,90 @@ export default function App() {
       );
     },
     [mutate]
+  );
+
+  /** Change a clip that is already on the timeline. */
+  const updateClip = useCallback(
+    (clipId: string, patch: Partial<Clip>, coalesce = false) => {
+      mutate(
+        (p) => ({
+          ...p,
+          clips: p.clips.map((clip) => (clip.id === clipId ? { ...clip, ...patch } : clip)),
+        }),
+        coalesce,
+      );
+    },
+    [mutate],
+  );
+
+  /**
+   * The clip editor's rendered audio becomes the clip on the track: a new clip
+   * at the playhead, or the audio of the clip being edited. The file in the
+   * sample pack is never touched, and the new file is a normal project asset,
+   * so the edit saves and reopens with the song.
+   */
+  const applyEdit = useCallback(
+    (asset: MediaAsset, target: ApplyTarget) => {
+      mutate((prev) => {
+        const env = target.env;
+        const pitch = target.pitch;
+        const pitch_mode = target.pitchMode;
+        if (target.replaceClipId) {
+          return {
+            ...prev,
+            media: [...prev.media, asset],
+            clips: prev.clips.map((clip) =>
+              clip.id === target.replaceClipId
+                ? {
+                    ...clip,
+                    media_id: asset.id,
+                    name: asset.name.replace(/\.wav$/i, ""),
+                    source_offset_sec: 0,
+                    duration_sec: asset.duration_sec,
+                    env,
+                    pitch,
+                    pitch_mode,
+                  }
+                : clip,
+            ),
+          };
+        }
+        const wanted = prev.tracks.find((t) => t.id === selectedTrack && t.kind === "audio");
+        const existing = wanted ?? prev.tracks.find((t) => t.kind === "audio");
+        const track = existing ?? makeTrack("audio", prev.tracks.length);
+        const tracks = existing ? prev.tracks : [...prev.tracks, track];
+        setSelectedTrack(track.id);
+        const clip: Clip = {
+          id: newId("clip"),
+          track_id: track.id,
+          media_id: asset.id,
+          name: asset.name.replace(/\.wav$/i, ""),
+          start_beat: snapBeat(transport?.beats ?? 0, snap),
+          source_offset_sec: 0,
+          duration_sec: asset.duration_sec,
+          gain: 1,
+          env,
+          pitch,
+          pitch_mode,
+        };
+        setSelectedClip(clip.id);
+        return {
+          ...prev,
+          tracks,
+          media: [...prev.media, asset],
+          clips: [...prev.clips, clip],
+        };
+      });
+    },
+    [mutate, selectedTrack, snap, transport?.beats],
+  );
+
+  /** Open a track's automation lane on one parameter. */
+  const showLane = useCallback(
+    (trackId: string, param: AutoParam) => {
+      updateTrack(trackId, { show_automation: true, auto_param: param });
+    },
+    [updateTrack],
   );
 
   const setMasterGain = useCallback(
@@ -1561,6 +1649,13 @@ export default function App() {
   const pianoTrack = pianoClip
     ? project?.tracks.find((track) => track.id === pianoClip.track_id) ?? null
     : null;
+  // The clip the editor works on: the selected one, when it is an audio clip
+  // whose file is still there.
+  const editClip =
+    project.clips.find((clip) => clip.id === selectedClip && !isMidiClip(clip)) ?? null;
+  const editAsset = editClip
+    ? project.media.find((item) => item.id === editClip.media_id) ?? null
+    : null;
 
   return (
     <div className="app">
@@ -1731,20 +1826,27 @@ export default function App() {
           transport={transport}
           pxPerBeat={pxPerBeat}
           onAutomation={(trackId, points) => {
-          const track = project?.tracks.find((t) => t.id === trackId);
-          if (!track) return;
-          const others = track.automation.filter((lane) => lane.param !== "gain");
-          updateTrack(trackId, {
-            // An emptied lane is dropped, so a track with no points carries
-            // nothing in the file.
-            automation: points.length === 0 ? others : [...others, { param: "gain", points }],
-          });
-        }}
+            const track = project?.tracks.find((t) => t.id === trackId);
+            if (!track) return;
+            const param = track.auto_param ?? "gain";
+            const others = track.automation.filter((lane) => lane.param !== param);
+            updateTrack(trackId, {
+              // An emptied lane is dropped, so a track with no points carries
+              // nothing in the file.
+              automation: points.length === 0 ? others : [...others, { param, points }],
+            });
+          }}
+          onAutoParam={(trackId, param) => showLane(trackId, param)}
         onZoom={setPxPerBeat}
           snap={snap}
           selectedClip={selectedClip}
           selectedTrack={selectedTrack}
-          onSelectClip={setSelectedClip}
+          onSelectClip={(id) => {
+            setSelectedClip(id);
+            // Choosing a clip puts the editor on that clip, not on the sample
+            // that was loaded before it.
+            if (id !== null) setBrowserPick(null);
+          }}
           onSelectTrack={setSelectedTrack}
           onSeek={onSeek}
           onMoveClip={moveClip}
@@ -1776,6 +1878,14 @@ export default function App() {
         onSample={(path) => {
           void importPath(path);
         }}
+        browserPick={browserPick}
+        onPick={setBrowserPick}
+        editClip={editClip}
+        editAsset={editAsset}
+        onApplyEdit={applyEdit}
+        onUpdateClip={updateClip}
+        onShowLane={showLane}
+        onNotice={flashNotice}
         onFx={(target) => setFxTarget(target)}
         onRemoveVst={(target) => {
           api.vstRemove(target).catch(() => undefined);

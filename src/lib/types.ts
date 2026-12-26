@@ -66,6 +66,9 @@ export type Track = {
   automation: AutomationLane[];
   /** Whether the arrangement is showing this channel's automation lane. */
   show_automation: boolean;
+  /** Which parameter that lane edits: volume, or a clip envelope's attack and
+   *  release. */
+  auto_param?: AutoParam;
   /** A VST3 plugin on this channel, when one is loaded. */
   vst?: VstRef | null;
 };
@@ -103,7 +106,37 @@ export type Clip = {
   /** Follow the project tempo, from the tempo the source was recorded at. */
   follow_tempo?: boolean;
   source_tempo?: number;
+  /** The level envelope this clip plays with. Missing means untouched. */
+  env?: ClipEnv | null;
+  /** Pitch shift in semitones; 0 plays the source as it is. */
+  pitch?: number;
+  /** "keep" holds the clip's length while the pitch moves; "length" lets it
+   *  get shorter as the pitch goes up, the way a tape does. */
+  pitch_mode?: PitchMode;
 };
+
+/** What a clip's envelope does: rise, fall to the sustain level, hold, and
+ *  fall to silence at the very end. All four off is a flat clip. */
+export type ClipEnv = {
+  attack_ms: number;
+  decay_ms: number;
+  /** Level held after the decay, 0..1. */
+  sustain: number;
+  release_ms: number;
+};
+
+export type PitchMode = "keep" | "length";
+
+/** A clip with no envelope: what a clip plays as when it has none. */
+export const FLAT_ENV: ClipEnv = {
+  attack_ms: 0,
+  decay_ms: 0,
+  sustain: 1,
+  release_ms: 0,
+};
+
+/** The parameters a track's automation lane can follow. */
+export type AutoParam = "gain" | "attack" | "release";
 
 export type MediaAsset = {
   id: string;
@@ -130,7 +163,9 @@ export type AutomationPoint = {
 };
 
 export type AutomationLane = {
-  param: "gain" | "pan";
+  /** Which parameter the points drive: the channel's volume, or the time the
+   *  clips' envelopes take to rise (attack) and fall away (release). */
+  param: AutoParam | "pan";
   points: AutomationPoint[];
 };
 
@@ -165,9 +200,19 @@ export function isMidiClip(clip: Clip): boolean {
 
 export function clipLengthBeats(clip: Clip, tempo: number): number {
   if (isMidiClip(clip) && clip.length_beats) return clip.length_beats;
-  // A stretched clip takes longer on the timeline than its source lasts.
-  const ratio = clipStretchRatio(clip, tempo);
-  return (clip.duration_sec * ratio * tempo) / 60;
+  // A stretched clip takes longer on the timeline than its source lasts, and a
+  // tape-style pitch shift makes it shorter again.
+  return (clip.duration_sec * clipDurRatio(clip, tempo) * tempo) / 60;
+}
+
+/** How long the clip lasts, as a multiple of its source seconds: the stretch,
+ *  plus the shortening a change-length pitch shift causes. */
+export function clipDurRatio(clip: Clip, tempo: number): number {
+  const stretch = clipStretchRatio(clip, tempo);
+  if (clip.mode === "resample") return stretch;
+  const semitones = Math.max(-24, Math.min(24, clip.pitch ?? 0));
+  if (clip.pitch_mode !== "length" || Math.abs(semitones) < 0.001) return stretch;
+  return stretch / Math.pow(2, semitones / 12);
 }
 
 /** How much longer a clip plays than its source, tempo following included. */

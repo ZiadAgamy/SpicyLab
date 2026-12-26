@@ -75,6 +75,7 @@ fn main() {
             mode: "stretch".to_string(),
             follow_tempo: false,
             source_tempo: 0.0,
+            ..Clip::default()
         }],
         media: vec![MediaAsset {
             id: "m1".to_string(),

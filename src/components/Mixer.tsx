@@ -1,11 +1,20 @@
 import { useEffect, useRef } from "react";
 import * as api from "../lib/api";
 import { PianoKeys, Plugs, SlidersHorizontal } from "@phosphor-icons/react";
-import type { Clip, Note, Project, SnapMode, Track } from "../lib/types";
+import type {
+  AutoParam,
+  Clip,
+  MediaAsset,
+  Note,
+  Project,
+  SnapMode,
+  Track,
+} from "../lib/types";
 import { trackColor } from "../lib/colors";
 import { ACTION_WEIGHT } from "../lib/icons";
 import { Fader, Slider } from "./Controls";
 import Browser from "./Browser";
+import type { ApplyTarget } from "./ClipEditor";
 import InstrumentPanel from "./InstrumentPanel";
 import PianoRoll from "./PianoRoll";
 
@@ -39,6 +48,16 @@ type Props = {
   onAddPlugin: (channel: string, plugin: api.VstInfo) => void;
   /** Put a sample from the browser on the timeline. */
   onSample: (path: string) => void;
+  /** The sample the clip editor is working on, when one was clicked. */
+  browserPick: api.SampleEntry | null;
+  onPick: (sample: api.SampleEntry | null) => void;
+  /** The audio clip selected on the timeline, and its file. */
+  editClip: Clip | null;
+  editAsset: MediaAsset | null;
+  onApplyEdit: (asset: MediaAsset, target: ApplyTarget) => void;
+  onUpdateClip: (clipId: string, patch: Partial<Clip>, coalesce?: boolean) => void;
+  onShowLane: (trackId: string, param: AutoParam) => void;
+  onNotice: (text: string | null) => void;
   /** Take the plugin off a channel. */
   onRemoveVst: (target: string) => void;
   onLoadSample: (trackId: string) => void;
@@ -118,6 +137,14 @@ export default function Mixer({
   onVst,
   onAddPlugin,
   onSample,
+  browserPick,
+  onPick,
+  editClip,
+  editAsset,
+  onApplyEdit,
+  onUpdateClip,
+  onShowLane,
+  onNotice,
   onRemoveVst,
   onLoadSample,
   onNoteOn,
@@ -145,7 +172,9 @@ export default function Mixer({
   }, [instrument]);
 
   return (
-    <section className={`dock${tab === "piano" ? " dock-tall" : ""}`}>
+    <section
+      className={`dock${tab === "piano" || tab === "browser" ? " dock-tall" : ""}`}
+    >
       <div className="dhead">
         <button
           className={`dock-tab${tab === "mixer" ? " on" : ""}`}
@@ -192,7 +221,19 @@ export default function Mixer({
 
       <div className="dbody">
         {tab === "browser" && (
-          <Browser selectedTrack={selected} onAdd={onAddPlugin} onSample={onSample} />
+          <Browser
+            selectedTrack={selected}
+            onAdd={onAddPlugin}
+            onSample={onSample}
+            pick={browserPick}
+            onPick={onPick}
+            clip={editClip}
+            clipAsset={editAsset}
+            onApplyEdit={onApplyEdit}
+            onUpdateClip={onUpdateClip}
+            onShowLane={onShowLane}
+            onNotice={onNotice}
+          />
         )}
         {tab === "keys" && instrument && (
           <div className="dbody-keys">

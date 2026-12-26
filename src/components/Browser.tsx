@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MagnifyingGlass, Plugs, ArrowClockwise, Waveform, Play, Stop, Plus } from "@phosphor-icons/react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { MagnifyingGlass, Plugs, ArrowClockwise, Waveform, Plus } from "@phosphor-icons/react";
 import * as api from "../lib/api";
-import type { Track } from "../lib/types";
+import type { AutoParam, Clip, MediaAsset, Track } from "../lib/types";
 import { ACTION_WEIGHT } from "../lib/icons";
 import { savedLibrary } from "./SetupWizard";
+import ClipEditor from "./ClipEditor";
+import type { ApplyTarget } from "./ClipEditor";
 
 type Props = {
   selectedTrack: Track | null;
@@ -12,41 +13,49 @@ type Props = {
   onAdd: (channel: string, plugin: api.VstInfo) => void;
   /** Drop a sample onto the timeline as a clip. */
   onSample: (path: string) => void;
+  /** The sample the editor is working on, when one was clicked. */
+  pick: api.SampleEntry | null;
+  onPick: (sample: api.SampleEntry | null) => void;
+  /** The audio clip selected on the timeline, and its file. */
+  clip: Clip | null;
+  clipAsset: MediaAsset | null;
+  /** Hand the clip editor's rendered audio to the project. */
+  onApplyEdit: (asset: MediaAsset, target: ApplyTarget) => void;
+  onUpdateClip: (clipId: string, patch: Partial<Clip>, coalesce?: boolean) => void;
+  onShowLane: (trackId: string, param: AutoParam) => void;
+  onNotice: (text: string | null) => void;
 };
 
 type DragPayload =
   | { kind: "sample"; path: string }
   | { kind: "plugin"; plugin: api.VstInfo };
 
-const PEAKS = 260;
-
 /**
  * The browser's two shelves: the VST3 plugins on the machine, and the sample
- * packs that ship with the app. A single click on a sample auditions it in the
- * panel on the right and draws its waveform; it never touches the timeline.
- * Dragging a row onto a track puts it there, and the + does the same without a
- * drag.
+ * packs that ship with the app. A single click on a sample loads it into the
+ * clip editor on the right, which never touches the timeline until an edit is
+ * applied. Dragging a row onto a track puts it there, and the + adds it at the
+ * playhead without a drag.
  */
-export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
+export default function Browser({
+  selectedTrack,
+  onAdd,
+  onSample,
+  pick,
+  onPick,
+  clip,
+  clipAsset,
+  onApplyEdit,
+  onUpdateClip,
+  onShowLane,
+  onNotice,
+}: Props) {
   const [plugins, setPlugins] = useState<api.VstInfo[] | null>(null);
   const [samples, setSamples] = useState<api.SampleEntry[] | null>(null);
   const [sampleError, setSampleError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const [picked, setPicked] = useState<api.SampleEntry | null>(null);
-  const [peaks, setPeaks] = useState<number[] | null>(null);
-  const [seconds, setSeconds] = useState<number | null>(null);
-  const [rate, setRate] = useState<number | null>(null);
-  const [channels, setChannels] = useState<number | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-
-  const ctxRef = useRef<AudioContext | null>(null);
-  const sourceRef = useRef<AudioBufferSourceNode | null>(null);
-  const bufferRef = useRef<AudioBuffer | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Dragging a row out of the browser: the payload is held here, a ghost
   // follows the pointer, and the track row under it is outlined.
@@ -82,108 +91,6 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
         setSamples([]);
       });
   }, []);
-
-  // -- preview ------------------------------------------------------------
-  const context = () => {
-    if (ctxRef.current === null) {
-      ctxRef.current = new AudioContext();
-    }
-    return ctxRef.current;
-  };
-
-  const stopPreview = () => {
-    if (sourceRef.current !== null) {
-      try {
-        sourceRef.current.stop();
-      } catch {
-        // already stopped
-      }
-      sourceRef.current = null;
-    }
-    setPlaying(false);
-  };
-
-  useEffect(() => () => stopPreview(), []);
-
-  const play = () => {
-    const buffer = bufferRef.current;
-    if (buffer === null) return;
-    const ctx = context();
-    void ctx.resume();
-    stopPreview();
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.onended = () => {
-      if (sourceRef.current === source) {
-        sourceRef.current = null;
-        setPlaying(false);
-      }
-    };
-    source.start();
-    sourceRef.current = source;
-    setPlaying(true);
-  };
-
-  const audition = (sample: api.SampleEntry) => {
-    setPicked(sample);
-    setPreviewError(null);
-    setPeaks(null);
-    setSeconds(null);
-    setRate(null);
-    setChannels(null);
-    bufferRef.current = null;
-    stopPreview();
-    fetch(convertFileSrc(sample.path))
-      .then((response) => response.arrayBuffer())
-      .then((data) => context().decodeAudioData(data))
-      .then((buffer) => {
-        bufferRef.current = buffer;
-        setSeconds(buffer.duration);
-        setRate(buffer.sampleRate);
-        setChannels(buffer.numberOfChannels);
-        const data = buffer.getChannelData(0);
-        const step = Math.max(1, Math.floor(data.length / PEAKS));
-        const out: number[] = [];
-        for (let i = 0; i < PEAKS; i += 1) {
-          let peak = 0;
-          const from = i * step;
-          for (let j = from; j < Math.min(from + step, data.length); j += 1) {
-            const value = Math.abs(data[j]);
-            if (value > peak) peak = value;
-          }
-          out.push(peak);
-        }
-        setPeaks(out);
-        play();
-      })
-      .catch((reason) => setPreviewError(String(reason)));
-  };
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (canvas === null || peaks === null) return;
-    const ratio = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    canvas.width = Math.max(1, Math.round(width * ratio));
-    canvas.height = Math.max(1, Math.round(height * ratio));
-    const ctx = canvas.getContext("2d");
-    if (ctx === null) return;
-    ctx.scale(ratio, ratio);
-    ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#131211";
-    ctx.fillRect(0, 0, width, height);
-    const mid = height / 2;
-    const bar = width / peaks.length;
-    ctx.fillStyle = "#c8c2b6";
-    peaks.forEach((peak, index) => {
-      const h = Math.max(1, peak * (height - 6));
-      ctx.fillRect(index * bar, mid - h / 2, Math.max(1, bar - 1), h);
-    });
-    ctx.fillStyle = "rgba(217, 56, 47, 0.5)";
-    ctx.fillRect(0, mid, width, 1);
-  }, [peaks]);
 
   // -- drag out of the browser -------------------------------------------
   const startDrag = (
@@ -368,7 +275,7 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
           )}
           {sampleShown.length > 0 && (
             <span className="browser-dest">
-              Click to hear it, drag it or + to put it on a track
+              Click to edit it, drag it or + to put it on a track as it is
             </span>
           )}
         </div>
@@ -378,7 +285,7 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
             {sampleShown.map((sample) => (
               <div
                 key={sample.path}
-                className={`browser-row sample-row${picked?.path === sample.path ? " on" : ""}`}
+                className={`browser-row sample-row${pick?.path === sample.path ? " on" : ""}`}
                 role="button"
                 tabIndex={0}
                 title={`${sample.pack}: ${sample.name}`}
@@ -387,11 +294,11 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
                     event,
                     sample.name.replace(/\.wav$/i, ""),
                     { kind: "sample", path: sample.path },
-                    () => audition(sample),
+                    () => onPick(sample),
                   );
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") audition(sample);
+                  if (event.key === "Enter" || event.key === " ") onPick(sample);
                 }}
               >
                 <Waveform size={13} weight={ACTION_WEIGHT} />
@@ -422,44 +329,17 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
         </p>
       </div>
 
-      <div className="browser-preview">
-        <span className="browser-title">Preview</span>
-        {picked === null && (
-          <p className="browser-note">Click a sample to hear it and see its shape.</p>
-        )}
-        {picked !== null && (
-          <>
-            <div className="preview-name">{picked.name.replace(/\.wav$/i, "")}</div>
-            <canvas ref={canvasRef} className="preview-wave" />
-            <div className="preview-meta">
-              <span>{picked.pack}</span>
-              {seconds !== null && <span>{seconds.toFixed(2)} s</span>}
-              {rate !== null && <span>{rate} Hz</span>}
-              {channels !== null && <span>{channels === 1 ? "mono" : "stereo"}</span>}
-            </div>
-            <div className="preview-buttons">
-              <button
-                className={`abtn${playing ? " on" : ""}`}
-                onClick={() => (playing ? stopPreview() : play())}
-                disabled={bufferRef.current === null}
-                title="Play or stop the preview"
-              >
-                {playing ? <Stop size={11} weight="fill" /> : <Play size={11} weight="fill" />}
-                {playing ? "Stop" : "Play"}
-              </button>
-              <button
-                className="abtn"
-                onClick={() => onSample(picked.path)}
-                title="Put this sample on the timeline"
-              >
-                <Plus size={11} weight="bold" />
-                Add to track
-              </button>
-            </div>
-            {previewError && <p className="browser-note error">{previewError}</p>}
-          </>
-        )}
-      </div>
+      <ClipEditor
+        sample={pick}
+        clip={clip}
+        asset={clipAsset}
+        track={selectedTrack}
+        onApply={onApplyEdit}
+        onUpdateClip={onUpdateClip}
+        onShowLane={onShowLane}
+        onClose={() => onPick(null)}
+        onNotice={onNotice}
+      />
     </div>
   );
 }

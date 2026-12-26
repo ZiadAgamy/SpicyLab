@@ -60,6 +60,7 @@ fn build(sound: &str, mode: &str) -> Project {
         mode: "stretch".to_string(),
         follow_tempo: false,
         source_tempo: 0.0,
+        ..Clip::default()
     };
     clip.stretch = 2.0;
     clip.mode = mode.to_string();

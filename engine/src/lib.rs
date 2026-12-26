@@ -121,6 +121,14 @@ struct PlayClip {
     /// speed; a pitch-keeping stretch hands over an already stretched buffer,
     /// so it stays at 1.0.
     rate: f64,
+    /// The clip's own envelope, in seconds; a lane can override attack and
+    /// release while the clip plays.
+    attack_sec: f64,
+    decay_sec: f64,
+    sustain: f32,
+    release_sec: f64,
+    /// False when the envelope changes nothing, so the plain path is taken.
+    env_active: bool,
 }
 
 /// How much longer a clip plays than its source, tempo following included.
@@ -134,6 +142,45 @@ fn clip_ratio(clip: &project::Clip, tempo: f64) -> f32 {
         ratio *= (tempo / clip.source_tempo) as f32;
     }
     ratio.clamp(0.1, 10.0)
+}
+
+/// The pitch multiplier a clip asks for: 2^(semitones/12). A clip in resample
+/// mode moves its pitch with its speed instead, so it reports 1 here and the
+/// speed does the work.
+fn clip_pitch_ratio(clip: &project::Clip) -> f64 {
+    if clip.mode == "resample" {
+        return 1.0;
+    }
+    let semitones = if clip.pitch.is_finite() {
+        clip.pitch.clamp(-24.0, 24.0) as f64
+    } else {
+        0.0
+    };
+    if semitones.abs() < 0.001 {
+        return 1.0;
+    }
+    2f64.powf(semitones / 12.0)
+}
+
+/// How long the clip lasts on the timeline, as a multiple of its source
+/// seconds: the stretch, plus the shortening a tape-style pitch shift causes.
+fn clip_dur_ratio(clip: &project::Clip, tempo: f64) -> f64 {
+    let stretch = clip_ratio(clip, tempo) as f64;
+    if clip.mode == "resample" || clip.pitch_mode != "length" {
+        return stretch;
+    }
+    (stretch / clip_pitch_ratio(clip)).clamp(0.05, 40.0)
+}
+
+/// How much the pitch-keeping buffer has to be stretched so the clip can be
+/// played at its new pitch and still last as long as it should. Playing a
+/// buffer of length `source * s` at rate `p` lasts `source * s / p` and sounds
+/// `p` times higher, so s = duration * p.
+fn clip_stretch_for(clip: &project::Clip, tempo: f64) -> f64 {
+    if clip.mode == "resample" {
+        return 1.0;
+    }
+    clip_dur_ratio(clip, tempo) * clip_pitch_ratio(clip)
 }
 
 /// The key a stretched copy of a clip's audio is cached under.
@@ -175,6 +222,10 @@ struct TrackPlan {
     /// Automation points for gain and pan, sorted by beat.
     gain_lane: Vec<(f64, f32)>,
     pan_lane: Vec<(f64, f32)>,
+    /// Automation points for the clip envelope's attack and release, in
+    /// seconds, sorted by beat. They override the clip's own times.
+    attack_lane: Vec<(f64, f32)>,
+    release_lane: Vec<(f64, f32)>,
     synth: Option<SynthSettings>,
     sample: Option<SamplePlan>,
     clips: Vec<PlayClip>,
@@ -1304,16 +1355,16 @@ impl EngineHandle {
             if clip.mode == "resample" {
                 continue;
             }
-            let ratio = clip_ratio(clip, project.tempo);
-            if (ratio - 1.0).abs() < 0.001 {
+            let stretch = clip_stretch_for(clip, project.tempo) as f32;
+            if (stretch - 1.0).abs() < 0.001 {
                 continue;
             }
-            let key = stretched_key(&clip.media_id, ratio);
+            let key = stretched_key(&clip.media_id, stretch);
             if media.contains_key(&key) {
                 continue;
             }
             if let Some(source) = media.get(&clip.media_id) {
-                let stretched = stretch::wsola(source, ratio, self.status.sample_rate as f32);
+                let stretched = stretch::wsola(source, stretch, self.status.sample_rate as f32);
                 media.insert(key, Arc::new(stretched));
             }
         }
@@ -1339,17 +1390,27 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
             .iter()
             .filter(|clip| clip.track_id == track.id)
             .map(|clip| {
-                let ratio = clip_ratio(clip, project.tempo);
-                let keeping_pitch = clip.mode != "resample";
-                // A pitch-keeping stretch is rendered ahead of time, so the
-                // clip plays that buffer at its own speed; the resample mode
-                // reads the source faster or slower and the pitch goes with it.
-                let (media_id, rate) = if keeping_pitch && (ratio - 1.0).abs() > 0.001 {
-                    (stretched_key(&clip.media_id, ratio), 1.0)
+                let dur = clip_dur_ratio(clip, project.tempo);
+                let pitch = clip_pitch_ratio(clip);
+                // A pitch-keeping clip is rendered ahead of time at the stretch
+                // its length and pitch together ask for, then played at the
+                // pitch rate; the resample mode reads the source faster or
+                // slower and the pitch goes with it.
+                let (media_id, rate) = if clip.mode == "resample" {
+                    (clip.media_id.clone(), 1.0 / dur)
                 } else {
-                    (clip.media_id.clone(), 1.0 / ratio as f64)
+                    let stretch = clip_stretch_for(clip, project.tempo);
+                    if (stretch - 1.0).abs() > 0.001 {
+                        (
+                            stretched_key(&clip.media_id, stretch as f32),
+                            pitch,
+                        )
+                    } else {
+                        (clip.media_id.clone(), pitch)
+                    }
                 };
-                let length_beats = clip.duration_sec * ratio as f64 * project.tempo / 60.0;
+                let length_beats = clip.duration_sec * dur * project.tempo / 60.0;
+                let env = clip.env.clone().unwrap_or_default();
                 PlayClip {
                     start_beat: clip.start_beat,
                     end_beat: clip.start_beat + length_beats,
@@ -1357,6 +1418,11 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
                     media_id,
                     gain: clip.gain,
                     rate,
+                    attack_sec: (env.attack_ms / 1000.0).max(0.0) as f64,
+                    decay_sec: (env.decay_ms / 1000.0).max(0.0) as f64,
+                    sustain: env.sustain.clamp(0.0, 1.0),
+                    release_sec: (env.release_ms / 1000.0).max(0.0) as f64,
+                    env_active: env.active(),
                 }
             })
             .collect()
@@ -1473,6 +1539,8 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         notes,
         gain_lane: lane("gain"),
         pan_lane: lane("pan"),
+        attack_lane: lane("attack"),
+        release_lane: lane("release"),
     }
 }
 
@@ -1496,6 +1564,34 @@ fn lane_value(points: &[(f64, f32)], beat: f64) -> Option<f32> {
         }
     }
     Some(last.1)
+}
+
+/// The level a clip is played at, at a point on the timeline: the attack ramp
+/// from silence, the decay down to the sustain level, the sustain itself, and
+/// the release back to silence over the clip's last moments. Attack and release
+/// are read from their automation lanes when those have points, so a curve can
+/// change them as the clip plays.
+fn clip_envelope(clip: &PlayClip, plan: &TrackPlan, beat: f64, sec_per_beat: f64) -> f32 {
+    let attack = lane_value(&plan.attack_lane, beat)
+        .map(|value| value.clamp(0.0, 4.0) as f64)
+        .unwrap_or(clip.attack_sec);
+    let release = lane_value(&plan.release_lane, beat)
+        .map(|value| value.clamp(0.0, 4.0) as f64)
+        .unwrap_or(clip.release_sec);
+    let into = (beat - clip.start_beat) * sec_per_beat;
+    let left = (clip.end_beat - beat) * sec_per_beat;
+    let mut level = if attack > 0.0 && into < attack {
+        (into / attack) as f32
+    } else if clip.decay_sec > 0.0 && into < attack + clip.decay_sec {
+        let down = ((into - attack) / clip.decay_sec) as f32;
+        1.0 - (1.0 - clip.sustain) * down
+    } else {
+        clip.sustain
+    };
+    if release > 0.0 && left < release {
+        level *= (left / release).max(0.0) as f32;
+    }
+    level.clamp(0.0, 1.0)
 }
 
 /// The project name is the file name, so the header and the window agree.
@@ -1876,7 +1972,14 @@ fn mix_tracks(
                                         let frac = (pos - idx as f64) as f32;
                                         let a = audio[idx];
                                         let b = audio[idx + 1];
-                                        *sample += (a + (b - a) * frac) * clip.gain;
+                                        let mut value = a + (b - a) * frac;
+                                        if clip.env_active
+                                            || !plan.attack_lane.is_empty()
+                                            || !plan.release_lane.is_empty()
+                                        {
+                                            value *= clip_envelope(clip, plan, beat, sec_per_beat);
+                                        }
+                                        *sample += value * clip.gain;
                                     }
                                 }
                             }

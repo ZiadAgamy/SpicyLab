@@ -3193,3 +3193,167 @@ select,
   outline: 1px solid var(--bone);
   outline-offset: 1px;
 }
+
+/* ================= clip editor ================= */
+/* The browser's right column: the picked sample as a waveform, the tools that
+   rewrite it, and the envelope and pitch the clip plays with. */
+.clip-editor {
+  flex: 0 0 404px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line2);
+  background: var(--tracks-bg);
+  min-height: 0;
+  overflow-y: auto;
+}
+.clip-editor .abtn {
+  height: 22px;
+  font-size: 10px;
+  padding: 0 6px;
+  gap: 4px;
+}
+.ce-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ce-target {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--txt3);
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ce-close {
+  margin-left: auto;
+  min-width: 22px;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+}
+.ce-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--txt);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ce-wave {
+  width: 100%;
+  height: 86px;
+  flex: 0 0 86px;
+  display: block;
+  border: 1px solid var(--line2);
+  background: #131211;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.ce-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--txt3);
+}
+.ce-sel {
+  flex: 1 0 100%;
+  color: var(--txt2);
+}
+.ce-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.ce-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-top: 1px solid var(--line2);
+  padding-top: 6px;
+}
+.ce-label {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--txt2);
+}
+.ce-knob {
+  display: grid;
+  grid-template-columns: 64px 1fr 62px;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--txt3);
+}
+.ce-knob b {
+  font-weight: 400;
+  text-align: right;
+  color: var(--txt2);
+}
+.ce-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ce-dim {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--txt3);
+}
+.ce-lanes {
+  gap: 5px;
+}
+.ce-apply {
+  display: flex;
+  border-top: 1px solid var(--line2);
+  padding-top: 6px;
+}
+.ce-apply-btn {
+  flex: 1 1 auto;
+  height: 26px;
+  justify-content: center;
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* the lane's own parameter switch, so attack and release reuse this lane */
+.auto-tabs {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  display: flex;
+  gap: 3px;
+  z-index: 4;
+}
+.auto-tab {
+  height: 15px;
+  padding: 0 5px;
+  font-family: var(--mono);
+  font-size: 9px;
+  background: rgba(20, 19, 18, 0.86);
+  border: 1px solid var(--line2);
+  color: var(--txt3);
+  cursor: pointer;
+}
+.auto-tab:hover {
+  color: var(--txt2);
+}
+.auto-tab.on {
+  color: var(--txt);
+  border-color: var(--red);
+  background: var(--st-sel-fill);
+}

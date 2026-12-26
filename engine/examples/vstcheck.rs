@@ -83,6 +83,7 @@ fn base_project() -> Project {
         mode: "stretch".to_string(),
         follow_tempo: false,
         source_tempo: 0.0,
+        ..Clip::default()
     };
     Project {
         name: "vstcheck".to_string(),

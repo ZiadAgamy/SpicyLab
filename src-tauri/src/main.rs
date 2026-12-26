@@ -318,6 +318,88 @@ fn import_audio(path: String, state: State<'_, AppState>) -> Result<MediaAsset, 
     state.engine()?.import_audio(&path)
 }
 
+/// Decode standard base64, the way the clip editor hands its rendered WAV over.
+fn base64_decode(text: &str) -> Result<Vec<u8>, String> {
+    fn value(byte: u8) -> Option<u8> {
+        match byte {
+            b'A'..=b'Z' => Some(byte - b'A'),
+            b'a'..=b'z' => Some(byte - b'a' + 26),
+            b'0'..=b'9' => Some(byte - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let mut block = [0u8; 4];
+    let mut count = 0usize;
+    for byte in text.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        if byte.is_ascii_whitespace() {
+            continue;
+        }
+        let part = value(byte).ok_or_else(|| "the edit came through garbled".to_string())?;
+        block[count] = part;
+        count += 1;
+        if count == 4 {
+            out.push((block[0] << 2) | (block[1] >> 4));
+            out.push((block[1] << 4) | (block[2] >> 2));
+            out.push((block[2] << 6) | block[3]);
+            count = 0;
+        }
+    }
+    match count {
+        2 => out.push((block[0] << 2) | (block[1] >> 4)),
+        3 => {
+            out.push((block[0] << 2) | (block[1] >> 4));
+            out.push((block[1] << 4) | (block[2] >> 2));
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+/// The clip editor's rendered audio arrives as a base64 WAV. It is written to a
+/// scratch file and imported through the same path as any other file, so it
+/// lands in the project's media folder with its own id, hash and peaks. The
+/// sample it came from is never touched.
+#[tauri::command]
+fn save_edited_audio(
+    name: String,
+    wav_b64: String,
+    state: State<'_, AppState>,
+) -> Result<MediaAsset, String> {
+    let engine = state.engine()?;
+    let bytes = base64_decode(&wav_b64)?;
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" {
+        return Err("the edit did not come through as a WAV file".to_string());
+    }
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let stem = safe.trim().trim_end_matches(".wav");
+    let stem = if stem.is_empty() { "edit" } else { stem };
+    // A scratch folder of its own, so the file can keep the name the user will
+    // see on the clip without two edits colliding.
+    let dir = std::env::temp_dir().join(format!("spicylab-edit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot write the edit: {e}"))?;
+    let path = dir.join(format!("{stem}.wav"));
+    std::fs::write(&path, &bytes).map_err(|e| format!("cannot write the edit: {e}"))?;
+    let imported = engine.import_audio(&path.display().to_string());
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    imported
+}
+
 /// Where to write an export, chosen with the system dialog.
 #[tauri::command]
 fn pick_export_path(format: String) -> Result<Option<String>, String> {
@@ -492,6 +574,7 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
             fx: Vec::new(),
             automation: Vec::new(),
             show_automation: false,
+            auto_param: "gain".to_string(),
             vst: None,
         });
     }
@@ -518,6 +601,7 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
         mode: "stretch".to_string(),
         follow_tempo: false,
         source_tempo: 0.0,
+        ..Clip::default()
     });
     project.media.push(asset);
     if let Err(error) = engine.set_project(project) {
@@ -734,6 +818,7 @@ fn main() {
             project_open,
             project_save_as,
             import_audio,
+            save_edited_audio,
             list_samples,
             pick_audio_file,
             pick_export_path,
