@@ -120,25 +120,35 @@ export default function PianoRoll({
     [onNotes]
   );
 
-  const onPointerMove = useCallback(
-    (event: PointerEvent) => {
-      const state = dragRef.current;
-      if (!state) return;
-      const deltaBeats = (event.clientX - state.startX) / pxPerBeat;
-      const deltaRows = Math.round((event.clientY - state.startY) / ROW_H);
-      const origin = state.origin;
-      if (state.mode === "move") {
-        const start = Math.max(0, Math.min(clipBeats - origin.length, snapTo(origin.start + deltaBeats)));
-        const pitch = Math.max(LOW, Math.min(HIGH, origin.pitch - deltaRows));
-        setPreview({ ...origin, start, pitch });
-      } else {
-        const end = snapTo(origin.start + origin.length + deltaBeats);
-        const length = Math.max(step > 0 ? step : 0.125, Math.min(clipBeats - origin.start, end - origin.start));
-        setPreview({ ...origin, length });
-      }
-    },
-    [clipBeats, pxPerBeat, snapTo, step]
-  );
+  // The gesture handlers must keep the same identity for the whole gesture.
+  // They are added to the window on press and removed on release, and the
+  // effect below tears them down whenever one of them changes: if the commit
+  // callback changed identity mid-gesture (the parent re-renders on every
+  // playhead tick, and onNotes is a fresh arrow there), the release was
+  // swallowed and the note you drew never reached the clip. So the values the
+  // handlers read live in a ref and the handlers themselves never change.
+  const live = useRef({ pxPerBeat, clipBeats, snapTo, step, commit });
+  useEffect(() => {
+    live.current = { pxPerBeat, clipBeats, snapTo, step, commit };
+  }, [pxPerBeat, clipBeats, snapTo, step, commit]);
+
+  const onPointerMove = useCallback((event: PointerEvent) => {
+    const state = dragRef.current;
+    if (!state) return;
+    const { pxPerBeat, clipBeats, snapTo, step } = live.current;
+    const deltaBeats = (event.clientX - state.startX) / pxPerBeat;
+    const deltaRows = Math.round((event.clientY - state.startY) / ROW_H);
+    const origin = state.origin;
+    if (state.mode === "move") {
+      const start = Math.max(0, Math.min(clipBeats - origin.length, snapTo(origin.start + deltaBeats)));
+      const pitch = Math.max(LOW, Math.min(HIGH, origin.pitch - deltaRows));
+      setPreview({ ...origin, start, pitch });
+    } else {
+      const end = snapTo(origin.start + origin.length + deltaBeats);
+      const length = Math.max(step > 0 ? step : 0.125, Math.min(clipBeats - origin.start, end - origin.start));
+      setPreview({ ...origin, length });
+    }
+  }, [setPreview]);
 
   const onPointerUp = useCallback(() => {
     const state = dragRef.current;
@@ -146,6 +156,7 @@ export default function PianoRoll({
     dragRef.current = null;
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
     if (state && current && current.id === state.id) {
       const base = notesRef.current;
       const next = base.some((note) => note.id === current.id)
@@ -153,15 +164,16 @@ export default function PianoRoll({
         : [...base, current];
       // keep the ref in step so a second press straight after sees this note
       notesRef.current = next;
-      commit(next);
+      live.current.commit(next);
     }
     setPreview(null);
-  }, [commit, onPointerMove, setPreview]);
+  }, [onPointerMove, setPreview]);
 
   useEffect(() => {
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
     };
   }, [onPointerMove, onPointerUp]);
 
@@ -183,6 +195,7 @@ export default function PianoRoll({
     setPreview(note);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
   };
 
   const pitchAt = (clientY: number): number => {
@@ -224,6 +237,7 @@ export default function PianoRoll({
     setPreview(note);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
   };
 
   const removeNote = (id: string) => {
