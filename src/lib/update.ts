@@ -2,7 +2,7 @@ import { APP_VERSION } from "./version";
 
 /** Where the app looks for the published version. Plain HTTPS, read only. */
 export const UPDATE_MANIFEST =
-  "https://raw.githubusercontent.com/ZiadAgamy/spicylab/main/update.json";
+  "https://gist.githubusercontent.com/ZiadAgamy/8a4bb5f95e46f4a2c500be22345e22f9/raw/update.json";
 
 export type UpdateManifest = {
   version: string;
