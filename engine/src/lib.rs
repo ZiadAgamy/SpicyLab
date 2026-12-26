@@ -1218,6 +1218,15 @@ impl EngineHandle {
         Ok(stored)
     }
 
+    /// Start a new project at `path`: the file is written there and becomes
+    /// the project this session saves back to.
+    pub fn new_project(&self, path: &str, mut project: Project) -> Result<Project, String> {
+        let path = PathBuf::from(path);
+        project.name = name_from_path(&path);
+        *self.shared.project_path.lock().unwrap() = path.clone();
+        self.set_project(project)
+    }
+
     /// Write the project to `path`, storing media relative to it and hashing
     /// every sample. Returns the project as it was written.
     fn save_to(&self, project: &mut Project, path: &Path) -> Result<Project, String> {

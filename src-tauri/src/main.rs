@@ -251,6 +251,41 @@ fn pick_open_project(window: tauri::WebviewWindow) -> Result<Option<String>, Str
 }
 
 #[tauri::command]
+fn project_new(
+    path: String,
+    project: Project,
+    state: State<'_, AppState>,
+) -> Result<Project, String> {
+    state.engine()?.new_project(&path, project)
+}
+
+/// Where a new project's file goes: the save dialog starts in the folder of the
+/// project that is open, named after the project he typed.
+#[tauri::command]
+fn pick_new_project(
+    window: tauri::WebviewWindow,
+    suggest: String,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let mut dialog = rfd::FileDialog::new().set_parent(&window)
+        .set_title("Where should the new project live?")
+        .add_filter("SpicyLab project", &["spicy"])
+        .set_file_name(format!("{suggest}.spicy"));
+    if let Some(dir) = state.engine()?.project_path().parent().map(|p| p.to_path_buf()) {
+        if dir.is_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+    }
+    let picked = dialog.save_file();
+    Ok(picked.map(|path| {
+        let text = path.display().to_string();
+        text.strip_suffix(".spicy.spicy")
+            .map(|stem| format!("{stem}.spicy"))
+            .unwrap_or(text)
+    }))
+}
+
+#[tauri::command]
 fn project_save(project: Project, state: State<'_, AppState>) -> Result<Project, String> {
     state.engine()?.set_project(project)
 }
@@ -833,6 +868,8 @@ fn main() {
             project_path,
             project_open,
             project_save_as,
+            project_new,
+            pick_new_project,
             import_audio,
             save_edited_audio,
             list_samples,

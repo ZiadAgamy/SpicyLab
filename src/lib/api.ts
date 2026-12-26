@@ -62,6 +62,12 @@ export const pickOpenProject = () => invoke<string | null>("pick_open_project");
 export const projectSavePacked = (path: string, project: Project) =>
   invoke<Project>("project_save_packed", { path, project });
 export const projectSave = (project: Project) => invoke<Project>("project_save", { project });
+/** Start a new project: the file is written at `path` and becomes this one. */
+export const projectNew = (path: string, project: Project) =>
+  invoke<Project>("project_new", { path, project });
+/** Where the new project's file goes; starts in the open project's folder. */
+export const pickNewProject = (suggest: string) =>
+  invoke<string | null>("pick_new_project", { suggest });
 export const importAudio = (path: string) => invoke<MediaAsset>("import_audio", { path });
 
 /** Hand the clip editor's rendered audio (a base64 WAV) to the engine, which

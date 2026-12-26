@@ -30,6 +30,8 @@ import Settings from "./components/Settings";
 import FxRack from "./components/FxRack";
 import PluginPanel from "./components/PluginPanel";
 import SetupWizard from "./components/SetupWizard";
+import NewProject from "./components/NewProject";
+import { TEMPLATES } from "./lib/templates";
 import ColorPalette from "./components/ColorPalette";
 import type { ApplyTarget } from "./components/ClipEditor";
 import Export from "./components/Export";
@@ -90,6 +92,8 @@ export default function App() {
   >(null);
   const onRecordRef = useRef<(() => void) | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  /** The new-project dialog: empty project or a template. */
+  const [newOpen, setNewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [fxTarget, setFxTarget] = useState<string | null>(null);
   /** The channel whose VST3 plugin panel is open: a track id, "master", or null. */
@@ -1693,12 +1697,45 @@ export default function App() {
     return relative > 0.05 && relative < clipLengthBeats(clip, p.tempo) - 0.05;
   })();
 
+  /** Start a project from a template, once he has said where its file goes. */
+  const createProject = useCallback(
+    async (templateId: string, name: string) => {
+      const template = TEMPLATES.find((item) => item.id === templateId);
+      if (!template) return;
+      try {
+        const path = await api.pickNewProject(name);
+        if (!path) {
+          setNotice("New project cancelled");
+          return;
+        }
+        const created = await api.projectNew(path, template.build());
+        // A new project is not an edit of the old one: nothing to undo back to.
+        history.current.clear();
+        syncHistory();
+        applyProject(created);
+        setSelectedClip(null);
+        setSelectedTrack(created.tracks[0]?.id ?? null);
+        setSaveState("saved");
+        setNewOpen(false);
+        setNotice(`New project ${created.name}`);
+        void api.transportState().then(setTransport).catch(() => undefined);
+      } catch (reason) {
+        setError(String(reason));
+      }
+    },
+    [applyProject, syncHistory]
+  );
+
   /** The app menu: what the app can do today, greyed out where it cannot yet. */
   const appMenu: MenuGroup[] = [
     {
       label: "File",
       items: [
-        { label: "New project", disabled: true, hint: "Not built yet: a new project needs its own save flow" },
+        {
+          label: "New project",
+          onSelect: () => setNewOpen(true),
+          hint: "Start empty or from a template",
+        },
         { label: "Open project", onSelect: () => void openProjectFile() },
         { label: "Save", onSelect: saveNow, hint: "Save the project to its file" },
         {
@@ -1877,6 +1914,11 @@ export default function App() {
           onClose={() => setColorPick(null)}
         />
       )}
+      <NewProject
+        open={newOpen}
+        onClose={() => setNewOpen(false)}
+        onCreate={(templateId, name) => void createProject(templateId, name)}
+      />
       <SetupWizard
         open={setupOpen}
         onClose={() => {

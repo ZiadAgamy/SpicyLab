@@ -3605,3 +3605,50 @@ select,
   border-top: 0;
   border-bottom: 1px solid var(--line);
 }
+
+/* ================= new project ================= */
+.modal-new {
+  width: min(620px, 90vw);
+}
+.np-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.np-field span {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--txt3);
+}
+.np-field input {
+  height: 26px;
+  padding: 0 8px;
+  background: var(--tracks-bg);
+  border: 1px solid var(--line2);
+  color: var(--txt);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.np-field input:focus {
+  outline: none;
+  border-color: var(--red);
+}
+.np-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.np-grid .setup-choice {
+  min-height: 62px;
+}
+.np-meta {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  color: var(--txt3);
+  margin-top: auto;
+}
