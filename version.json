@@ -1,5 +1,5 @@
 {
-  "version": "0.7.3",
-  "notes": "Loop region and count-in, quantize for notes and clips, clip nudging.",
-  "url": "https://github.com/ZiadAgamy/spicylab/releases/download/v0.7.3/spicylab-073.bin"
+  "version": "0.7.4",
+  "notes": "Error path test",
+  "url": "https://github.com/ZiadAgamy/spicylab/releases/download/v0.7.3/does-not-exist.bin"
 }
