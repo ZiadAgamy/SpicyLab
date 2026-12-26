@@ -2672,3 +2672,175 @@ select,
 .appmenu-item:disabled {
   color: #4a463f;
 }
+
+/* ================= browser: plugins and samples ================= */
+.browser {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 8px 10px;
+  gap: 6px;
+}
+.browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.browser-title {
+  font-family: var(--cond);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--txt3);
+}
+.browser-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  background: #131211;
+  color: var(--txt3);
+  flex: 0 1 260px;
+}
+.browser-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--txt);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.browser-bar .abtn {
+  height: 24px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.browser-dest {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--txt3);
+}
+.browser-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--txt3);
+}
+.browser-note.error {
+  color: var(--red);
+}
+.browser-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--line2);
+  background: var(--tracks-bg);
+}
+.browser-row {
+  display: grid;
+  grid-template-columns: 18px 1fr 150px 80px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line2);
+  color: var(--txt2);
+  cursor: pointer;
+  text-align: left;
+}
+.browser-row:hover:not(:disabled) {
+  background: var(--row-selected);
+  color: var(--txt);
+}
+.browser-row:disabled {
+  color: var(--disabled);
+  cursor: default;
+}
+.browser-name {
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  color: var(--txt-name);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-vendor,
+.browser-kind {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--txt3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-kind {
+  text-align: right;
+}
+.browser-samples {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--line2);
+  padding-top: 6px;
+}
+.modal-plugin {
+  width: min(760px, 90vw);
+}
+.modal-plugin .modal-body {
+  max-height: 56vh;
+  overflow-y: auto;
+}
+.plugin-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line2);
+}
+.plugin-filter {
+  flex: 1;
+  height: 24px;
+  padding: 0 8px;
+  background: #131211;
+  border: 1px solid var(--line2);
+  color: var(--txt);
+  font-family: var(--mono);
+  font-size: 11px;
+  outline: none;
+}
+.plugin-remove {
+  height: 24px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.plugin-param {
+  grid-template-columns: 150px 1fr 110px;
+}
+.plugin-param .fx-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vstbtn {
+  margin-left: 4px;
+}
+
+.ip-banner {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  font-size: 10.5px;
+  color: var(--txt2);
+  border-left: 2px solid var(--red);
+  background: #1c1a18;
+}

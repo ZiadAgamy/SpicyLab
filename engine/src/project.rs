@@ -157,6 +157,25 @@ impl Default for Synth {
     }
 }
 
+/// A VST3 plugin sitting on a channel, as the project file stores it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VstRef {
+    pub path: String,
+    pub name: String,
+    #[serde(default)]
+    pub uid: String,
+    #[serde(default)]
+    pub instrument: bool,
+    #[serde(default = "default_on")]
+    pub enabled: bool,
+    /// Parameter values by id, so the panel shows what was set last time.
+    #[serde(default)]
+    pub params: std::collections::BTreeMap<String, f32>,
+    /// The plugin's own state blob, hex encoded.
+    #[serde(default)]
+    pub state: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Track {
@@ -186,6 +205,9 @@ pub struct Track {
     /// Whether the arrangement shows this channel's automation lane.
     #[serde(default)]
     pub show_automation: bool,
+    /// A VST3 plugin on this channel, when one is loaded.
+    #[serde(default)]
+    pub vst: Option<VstRef>,
 }
 
 impl Default for Track {
@@ -207,6 +229,7 @@ impl Default for Track {
             fx: Vec::new(),
             automation: Vec::new(),
             show_automation: false,
+            vst: None,
         }
     }
 }
@@ -290,6 +313,9 @@ pub struct Project {
     /// Effects on the master bus, in processing order.
     #[serde(default)]
     pub master_fx: Vec<FxSlot>,
+    /// A VST3 plugin on the master bus, when one is loaded.
+    #[serde(default)]
+    pub master_vst: Option<VstRef>,
 }
 
 impl Default for Project {
@@ -303,6 +329,7 @@ impl Default for Project {
             media: Vec::new(),
             master_gain: 1.0,
             master_fx: Vec::new(),
+            master_vst: None,
         }
     }
 }

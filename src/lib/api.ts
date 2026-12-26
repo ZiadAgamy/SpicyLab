@@ -76,6 +76,41 @@ export type MixerState = {
 
 export const mixerState = () => invoke<MixerState>("mixer_state");
 
+export type VstInfo = {
+  path: string;
+  name: string;
+  vendor: string;
+  category: string;
+  uid: string;
+  instrument: boolean;
+  has_gui: boolean;
+  has_midi_in: boolean;
+};
+
+export type VstParam = {
+  id: number;
+  name: string;
+  value: number;
+  default: number;
+  unit: string;
+  steps: number;
+  bypass: boolean;
+  shown: string;
+};
+
+/** Every VST3 plugin in ~/.vst3 and /usr/lib/vst3. */
+export const vstScan = () => invoke<VstInfo[]>("vst_scan");
+/** Load a plugin onto a channel ("master" or a track id). */
+export const vstAdd = (channel: string, path: string) =>
+  invoke<VstParam[]>("vst_add", { channel, path });
+export const vstRemove = (channel: string) => invoke<void>("vst_remove", { channel });
+export const vstInfo = (channel: string) => invoke<VstInfo | null>("vst_info", { channel });
+export const vstParams = (channel: string) => invoke<VstParam[]>("vst_params", { channel });
+export const vstSetParam = (channel: string, id: number, value: number) =>
+  invoke<void>("vst_set_param", { channel, id, value });
+export const vstSetEnabled = (channel: string, on: boolean) =>
+  invoke<void>("vst_set_enabled", { channel, on });
+
 export type InputInfo = { device: string; channels: number; sample_rate: number };
 export type RecordedTake = {
   path: string;

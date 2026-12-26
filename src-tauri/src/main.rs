@@ -115,6 +115,63 @@ fn record_stop(state: State<'_, AppState>) -> Result<RecordedTake, String> {
 }
 
 #[tauri::command]
+fn vst_scan(state: State<'_, AppState>) -> Result<Vec<spicylab_engine::vst::VstInfo>, String> {
+    state.engine().map(|engine| engine.vst_scan())
+}
+
+#[tauri::command]
+fn vst_add(
+    channel: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<spicylab_engine::vst::VstParam>, String> {
+    state.engine()?.vst_add(&channel, &path)
+}
+
+#[tauri::command]
+fn vst_remove(channel: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.engine()?.vst_remove(&channel);
+    Ok(())
+}
+
+#[tauri::command]
+fn vst_info(
+    channel: String,
+    state: State<'_, AppState>,
+) -> Result<Option<spicylab_engine::vst::VstInfo>, String> {
+    Ok(state.engine()?.vst_info(&channel))
+}
+
+#[tauri::command]
+fn vst_params(
+    channel: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<spicylab_engine::vst::VstParam>, String> {
+    Ok(state.engine()?.vst_params(&channel))
+}
+
+#[tauri::command]
+fn vst_set_param(
+    channel: String,
+    id: u32,
+    value: f64,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.engine()?.vst_set_param(&channel, id, value);
+    Ok(())
+}
+
+#[tauri::command]
+fn vst_set_enabled(
+    channel: String,
+    on: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.engine()?.vst_set_enabled(&channel, on);
+    Ok(())
+}
+
+#[tauri::command]
 fn mixer_state(state: State<'_, AppState>) -> Result<MixerState, String> {
     state.engine().map(|engine| engine.mixer_state())
 }
@@ -376,6 +433,7 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
             fx: Vec::new(),
             automation: Vec::new(),
             show_automation: false,
+            vst: None,
         });
     }
     let track_id = project
@@ -621,6 +679,13 @@ fn main() {
             pick_export_path,
             export_audio,
             mixer_state,
+            vst_scan,
+            vst_add,
+            vst_remove,
+            vst_info,
+            vst_params,
+            vst_set_param,
+            vst_set_enabled,
             input_info,
             list_input_devices,
             set_input_device,

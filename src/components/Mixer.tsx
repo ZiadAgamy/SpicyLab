@@ -1,14 +1,15 @@
 import { useEffect, useRef } from "react";
 import * as api from "../lib/api";
-import { PianoKeys, SlidersHorizontal } from "@phosphor-icons/react";
+import { PianoKeys, Plugs, SlidersHorizontal } from "@phosphor-icons/react";
 import type { Clip, Note, Project, SnapMode, Track } from "../lib/types";
 import { trackColor } from "../lib/colors";
 import { ACTION_WEIGHT } from "../lib/icons";
 import { Fader, Slider } from "./Controls";
+import Browser from "./Browser";
 import InstrumentPanel from "./InstrumentPanel";
 import PianoRoll from "./PianoRoll";
 
-export type DockTab = "mixer" | "keys" | "piano";
+export type DockTab = "mixer" | "keys" | "piano" | "browser";
 
 type Props = {
   project: Project;
@@ -32,6 +33,10 @@ type Props = {
   onMasterGain: (gain: number) => void;
   /** Open the effect rack for a track, or "master" for the master bus. */
   onFx: (target: string) => void;
+  /** Open the plugin panel for a channel that already has one loaded. */
+  onVst: (target: string) => void;
+  /** Put a plugin from the browser on a channel. */
+  onAddPlugin: (channel: string, plugin: api.VstInfo) => void;
   onLoadSample: (trackId: string) => void;
   onNoteOn: (trackId: string, note: number) => void;
   onNoteOff: (trackId: string, note: number) => void;
@@ -106,6 +111,8 @@ export default function Mixer({
   onUpdateTrack,
   onMasterGain,
   onFx,
+  onVst,
+  onAddPlugin,
   onLoadSample,
   onNoteOn,
   onNoteOff,
@@ -163,7 +170,12 @@ export default function Mixer({
           <PianoKeys size={13} weight={ACTION_WEIGHT} />
           Piano roll
         </button>
-        <button className="dock-tab" disabled title="Browser is not built yet">
+        <button
+          className={`dock-tab${tab === "browser" ? " on" : ""}`}
+          onClick={() => setTab("browser")}
+          title="Plugins on this machine, and the sample packs"
+        >
+          <Plugs size={13} weight={ACTION_WEIGHT} />
           Browser
         </button>
         <span className="dock-note">
@@ -173,6 +185,7 @@ export default function Mixer({
       </div>
 
       <div className="dbody">
+        {tab === "browser" && <Browser selectedTrack={selected} onAdd={onAddPlugin} />}
         {tab === "keys" && instrument && (
           <div className="dbody-keys">
             <InstrumentPanel
@@ -357,6 +370,20 @@ export default function Mixer({
                     >
                       FX
                     </button>
+                    <button
+                      className={`fxbtn vstbtn${track.vst ? " on" : ""}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onVst(track.id);
+                      }}
+                      title={
+                        track.vst
+                          ? `${track.vst.name} on ${track.name}`
+                          : `No plugin on ${track.name} yet`
+                      }
+                    >
+                      {track.vst ? "VST" : "VST+"}
+                    </button>
                     <span className="sdb">{gainToDb(track.gain)} dB</span>
                     <span className="speak">{peakLabel(db)}</span>
                   </div>
@@ -404,6 +431,20 @@ export default function Mixer({
                   title={`Effects on the master bus (${(project.master_fx ?? []).length})`}
                 >
                   FX
+                </button>
+                <button
+                  className={`fxbtn vstbtn${project.master_vst ? " on" : ""}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onVst("master");
+                  }}
+                  title={
+                    project.master_vst
+                      ? `${project.master_vst.name} on the master bus`
+                      : "No plugin on the master bus yet"
+                  }
+                >
+                  {project.master_vst ? "VST" : "VST+"}
                 </button>
                 <span className="sdb">{gainToDb(project.master_gain)} dB</span>
                 <span className="speak">2 ch</span>

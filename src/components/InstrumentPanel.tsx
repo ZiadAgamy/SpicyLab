@@ -58,6 +58,12 @@ export default function InstrumentPanel({
 
   return (
     <div className="ipanel">
+      {track.vst?.instrument && (
+        <p className="ip-banner">
+          {track.vst.name} plays this track. The oscillator and sampler below are off while a
+          plugin instrument is loaded.
+        </p>
+      )}
       <div className="ip-group">
         <span className="ip-head">Sampler</span>
         <Row label="Sample" value={sample ? "loaded" : "none"}>

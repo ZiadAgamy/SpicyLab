@@ -23,6 +23,7 @@ pub mod opus_out;
 pub mod pack;
 pub mod project;
 pub mod stretch;
+pub mod vst;
 use project::{Project, Track};
 
 /// ALSA config used when the machine has no sound card at all.
@@ -368,6 +369,8 @@ struct Shared {
     snapshot: Mutex<Arc<Snapshot>>,
     media: Mutex<HashMap<String, Arc<Vec<f32>>>>,
     dsp: Mutex<HashMap<String, TrackDsp>>,
+    /// Loaded VST3 plugins, keyed by channel id (a track id, or "master").
+    vst: Mutex<HashMap<String, Arc<Mutex<vst::VstInstance>>>>,
     meters: Mutex<HashMap<String, f32>>,
     master_peak: Mutex<f32>,
     notes: Mutex<Vec<NoteEvent>>,
@@ -407,6 +410,7 @@ impl Shared {
             snapshot: Mutex::new(Arc::new(Snapshot::empty())),
             media: Mutex::new(HashMap::new()),
             dsp: Mutex::new(HashMap::new()),
+            vst: Mutex::new(HashMap::new()),
             meters: Mutex::new(HashMap::new()),
             master_peak: Mutex::new(0.0),
             notes: Mutex::new(Vec::new()),
@@ -538,6 +542,7 @@ impl Engine {
             snapshot: Mutex::new(Arc::new(Snapshot::empty())),
             media: Mutex::new(HashMap::new()),
             dsp: Mutex::new(HashMap::new()),
+            vst: Mutex::new(HashMap::new()),
             meters: Mutex::new(HashMap::new()),
             master_peak: Mutex::new(0.0),
             notes: Mutex::new(Vec::new()),
@@ -858,6 +863,7 @@ impl EngineHandle {
         let mut right: Vec<f32> = vec![0.0; block];
         let mut out: Vec<f32> = Vec::with_capacity(total_frames * 2);
         let mut master_chains = (fx::FxChain::new(sr_f), fx::FxChain::new(sr_f));
+        let vst_map = self.shared.vst.lock().unwrap();
         let mut base = 0u64;
         while (base as usize) < total_frames {
             let frames = block.min(total_frames - base as usize);
@@ -879,10 +885,16 @@ impl EngineHandle {
                 sec_per_beat,
                 master_gain,
                 true,
+                &vst_map,
                 &mut mono,
                 &mut left,
                 &mut right,
             );
+            if let Some(slot) = vst_map.get("master") {
+                if let Ok(mut inst) = slot.try_lock() {
+                    inst.process_stereo(&mut left[..frames], &mut right[..frames]);
+                }
+            }
             fx::apply_master(&snapshot.master_fx, &mut master_chains, &mut left, &mut right);
             for index in 0..frames {
                 out.push(left[index].clamp(-1.0, 1.0));
@@ -895,6 +907,158 @@ impl EngineHandle {
             sample_rate: sr,
             seconds: total_frames as f64 / sr as f64,
         })
+    }
+
+    /// Keep the loaded plugin map in step with the project: load a plugin the
+    /// project names but the mixer does not have, drop one it no longer has.
+    fn sync_vst(&self, project: &Project) {
+        let mut wanted: Vec<(String, Option<project::VstRef>)> = project
+            .tracks
+            .iter()
+            .map(|track| (track.id.clone(), track.vst.clone()))
+            .collect();
+        wanted.push(("master".to_string(), project.master_vst.clone()));
+        let sample_rate = self.status.sample_rate as f64;
+        let block = vst::MAX_BLOCK;
+        for (channel, want) in wanted {
+            let current = {
+                let map = self.shared.vst.lock().unwrap();
+                map.get(&channel).cloned()
+            };
+            match want {
+                Some(reference) => {
+                    let matches = match &current {
+                        Some(existing) => {
+                            let inst = existing.lock().unwrap();
+                            inst.info.path == reference.path && inst.info.uid == reference.uid
+                        }
+                        None => false,
+                    };
+                    if matches {
+                        if let Some(existing) = current {
+                            if let Ok(mut inst) = existing.lock() {
+                                inst.set_enabled(reference.enabled);
+                            }
+                        }
+                    } else {
+                        match vst::VstInstance::load(&reference.path, sample_rate, block) {
+                            Ok(mut inst) => {
+                                inst.set_enabled(reference.enabled);
+                                for (id, value) in &reference.params {
+                                    if let Ok(id) = id.parse::<u32>() {
+                                        inst.set_param(id, *value as f64);
+                                    }
+                                }
+                                if !reference.state.is_empty() {
+                                    inst.load_state(&reference.state);
+                                }
+                                let mut map = self.shared.vst.lock().unwrap();
+                                map.insert(channel, Arc::new(Mutex::new(inst)));
+                            }
+                            Err(error) => {
+                                eprintln!("spicylab: plugin for {channel}: {error}");
+                            }
+                        }
+                    }
+                }
+                None => {
+                    let mut map = self.shared.vst.lock().unwrap();
+                    map.remove(&channel);
+                }
+            }
+        }
+    }
+
+    /// Copy each loaded plugin's state and parameter values into the project
+    /// just before it is written, so the file reopens the way it sounded.
+    fn fill_vst_state(&self, project: &mut Project) {
+        let map = self.shared.vst.lock().unwrap();
+        let mut fill = |channel: &str, reference: &mut project::VstRef| {
+            if let Some(inst) = map.get(channel) {
+                if let Ok(inst) = inst.lock() {
+                    if let Some(state) = inst.save_state() {
+                        reference.state = state;
+                    }
+                    for param in inst.params() {
+                        reference
+                            .params
+                            .insert(param.id.to_string(), param.value as f32);
+                    }
+                    reference.enabled = inst.enabled;
+                }
+            }
+        };
+        for track in project.tracks.iter_mut() {
+            if let Some(reference) = track.vst.as_mut() {
+                let channel = track.id.clone();
+                fill(&channel, reference);
+            }
+        }
+        if let Some(reference) = project.master_vst.as_mut() {
+            fill("master", reference);
+        }
+    }
+
+    /// Every VST3 plugin on the machine's standard plugin folders.
+    pub fn vst_scan(&self) -> Vec<vst::VstInfo> {
+        vst::scan()
+    }
+
+    /// Put a plugin on a channel: a track id, or "master".
+    pub fn vst_add(&self, channel: &str, path: &str) -> Result<Vec<vst::VstParam>, String> {
+        let sample_rate = self.status.sample_rate as f64;
+        let mut inst = vst::VstInstance::load(path, sample_rate, vst::MAX_BLOCK)?;
+        inst.set_enabled(true);
+        let params = inst.params();
+        self.shared
+            .vst
+            .lock()
+            .unwrap()
+            .insert(channel.to_string(), Arc::new(Mutex::new(inst)));
+        Ok(params)
+    }
+
+    pub fn vst_remove(&self, channel: &str) {
+        self.shared.vst.lock().unwrap().remove(channel);
+    }
+
+    pub fn vst_info(&self, channel: &str) -> Option<vst::VstInfo> {
+        let slot = self.shared.vst.lock().unwrap().get(channel).cloned()?;
+        let mut info: Option<vst::VstInfo> = None;
+        if let Ok(inst) = slot.lock() {
+            info = Some(inst.info.clone());
+        }
+        info
+    }
+
+    pub fn vst_params(&self, channel: &str) -> Vec<vst::VstParam> {
+        let slot = match self.shared.vst.lock().unwrap().get(channel).cloned() {
+            Some(slot) => slot,
+            None => return Vec::new(),
+        };
+        let mut list = Vec::new();
+        if let Ok(inst) = slot.lock() {
+            list = inst.params();
+        }
+        list
+    }
+
+    pub fn vst_set_param(&self, channel: &str, id: u32, value: f64) {
+        let slot = self.shared.vst.lock().unwrap().get(channel).cloned();
+        if let Some(slot) = slot {
+            if let Ok(mut inst) = slot.lock() {
+                inst.set_param(id, value);
+            }
+        }
+    }
+
+    pub fn vst_set_enabled(&self, channel: &str, on: bool) {
+        let slot = self.shared.vst.lock().unwrap().get(channel).cloned();
+        if let Some(slot) = slot {
+            if let Ok(mut inst) = slot.lock() {
+                inst.set_enabled(on);
+            }
+        }
     }
 
     pub fn mixer_state(&self) -> MixerState {
@@ -950,6 +1114,7 @@ impl EngineHandle {
         project.tempo = project.tempo.clamp(20.0, 300.0);
         self.load_media(&project)?;
         self.rebuild_snapshot(&project);
+        self.sync_vst(&project);
         self.set_tempo(project.tempo);
         self.set_master_gain(project.master_gain);
         let path = self.project_path();
@@ -981,6 +1146,7 @@ impl EngineHandle {
                 }
             }
         }
+        self.fill_vst_state(project);
         let json = serde_json::to_string_pretty(project).map_err(|e| e.to_string())?;
         std::fs::write(path, json).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
         Ok(project.clone())
@@ -1013,6 +1179,8 @@ impl EngineHandle {
                 ),
             }
         }
+        let mut project = project;
+        self.fill_vst_state(&mut project);
         pack::write(Path::new(path), &project, &contents)?;
         Ok(project)
     }
@@ -1630,6 +1798,7 @@ fn mix_tracks(
     sec_per_beat: f64,
     master_gain: f32,
     playing: bool,
+    vst_map: &HashMap<String, Arc<Mutex<vst::VstInstance>>>,
     mono: &mut Vec<f32>,
     left: &mut Vec<f32>,
     right: &mut Vec<f32>,
@@ -1639,6 +1808,13 @@ fn mix_tracks(
                 let dsp = dsp_map
                     .entry(plan.id.clone())
                     .or_insert_with(|| TrackDsp::new(sample_rate));
+                let vst_slot = vst_map.get(&plan.id).cloned();
+                // An instrument plugin is the instrument: the built-in
+                // oscillator and sampler stay quiet, so only one thing sounds.
+                let plugin_instrument = match &vst_slot {
+                    Some(slot) => slot.try_lock().map(|inst| inst.info.instrument).unwrap_or(false),
+                    None => false,
+                };
 
                 // 1. clips into the mono scratch
                 for sample in mono.iter_mut() {
@@ -1672,6 +1848,17 @@ fn mix_tracks(
                                     dsp.note_on(note.note, freq, note.vel);
                                 } else {
                                     dsp.note_off(note.note);
+                                }
+                                if let Some(slot) = &vst_slot {
+                                    if let Ok(mut inst) = slot.try_lock() {
+                                        if inst.info.instrument {
+                                            if held {
+                                                inst.note_on(note.note, 100);
+                                            } else {
+                                                inst.note_off(note.note);
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1710,7 +1897,7 @@ fn mix_tracks(
                         None => 1.0,
                     }
                 });
-                if let Some(synth) = &plan.synth {
+                if let Some(synth) = plan.synth.as_ref().filter(|_| !plugin_instrument) {
                     let attack_step = 1.0 / (synth.attack * sr);
                     let decay_step = (1.0 - synth.sustain).max(0.0001) / (synth.decay * sr);
                     let release_step = 1.0 / (synth.release * sr);
@@ -1790,6 +1977,15 @@ fn mix_tracks(
                 // 3. the channel's effect chain
                 for sample in mono.iter_mut() {
                     *sample = dsp.fx.process(*sample, &plan.fx);
+                }
+
+                // 4. the channel's VST3 plugin, when one is loaded. An
+                // instrument adds its own sound; an effect replaces the signal.
+                if let Some(slot) = &vst_slot {
+                    if let Ok(mut inst) = slot.try_lock() {
+                        let instrument = inst.info.instrument;
+                        inst.process_mono(&mut mono[..frames], instrument);
+                    }
                 }
 
                 // 5. gain, pan, meters
@@ -1907,6 +2103,17 @@ where
                         } else {
                             entry.note_off(event.note);
                         }
+                        if let Some(slot) = state.vst.lock().unwrap().get(&event.track_id).cloned() {
+                            if let Ok(mut inst) = slot.try_lock() {
+                                if inst.info.instrument {
+                                    if event.on {
+                                        inst.note_on(event.note, 100);
+                                    } else {
+                                        inst.note_off(event.note);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1914,6 +2121,8 @@ where
             let mut meters = state.meters.lock().unwrap();
             meters.clear();
 
+            let vst_map = state.vst.lock().unwrap();
+            let master_vst = vst_map.get("master").cloned();
             {
                 let mut dsp_map = state.dsp.lock().unwrap();
                 mix_tracks(
@@ -1928,10 +2137,19 @@ where
                     sec_per_beat,
                     master_gain,
                     playing,
+                    &vst_map,
                     &mut mono,
                     &mut left,
                     &mut right,
                 );
+            }
+
+            // the master bus's VST3 plugin runs before the built-in master
+            // effects, so both are heard on every frame
+            if let Some(slot) = master_vst.as_ref() {
+                if let Ok(mut inst) = slot.try_lock() {
+                    inst.process_stereo(&mut left[..frames], &mut right[..frames]);
+                }
             }
 
             // master bus

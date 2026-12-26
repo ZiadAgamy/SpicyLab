@@ -27,6 +27,7 @@ import Toolbar from "./components/Toolbar";
 import About from "./components/About";
 import Settings from "./components/Settings";
 import FxRack from "./components/FxRack";
+import PluginPanel from "./components/PluginPanel";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
 import ContextMenu from "./components/ContextMenu";
@@ -78,6 +79,8 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [fxTarget, setFxTarget] = useState<string | null>(null);
+  /** The channel whose VST3 plugin panel is open: a track id, "master", or null. */
+  const [vstTarget, setVstTarget] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [meterDb, setMeterDb] = useState(-60);
   const [selectedClip, setSelectedClip] = useState<string | null>(null);
@@ -1541,6 +1544,39 @@ export default function App() {
         }}
         onClose={() => setFxTarget(null)}
       />
+      <PluginPanel
+        channel={vstTarget}
+        title={
+          vstTarget === "master"
+            ? "Master"
+            : project?.tracks.find((track) => track.id === vstTarget)?.name ?? ""
+        }
+        plugin={
+          vstTarget === "master"
+            ? project?.master_vst ?? null
+            : project?.tracks.find((track) => track.id === vstTarget)?.vst ?? null
+        }
+        onClose={() => setVstTarget(null)}
+        onBypass={(on) => {
+          if (vstTarget === null) return;
+          api.vstSetEnabled(vstTarget, on).catch(() => undefined);
+          const current =
+            vstTarget === "master"
+              ? project?.master_vst
+              : project?.tracks.find((track) => track.id === vstTarget)?.vst;
+          if (!current) return;
+          const next = { ...current, enabled: on };
+          if (vstTarget === "master") mutate((p) => ({ ...p, master_vst: next }));
+          else updateTrack(vstTarget, { vst: next });
+        }}
+        onRemove={() => {
+          if (vstTarget === null) return;
+          api.vstRemove(vstTarget).catch(() => undefined);
+          if (vstTarget === "master") mutate((p) => ({ ...p, master_vst: null }));
+          else updateTrack(vstTarget, { vst: null });
+          setVstTarget(null);
+        }}
+      />
       <Export
         open={exportOpen}
         busy={busy}
@@ -1630,6 +1666,38 @@ export default function App() {
         onUpdateTrack={updateTrack}
         onMasterGain={setMasterGain}
         onFx={(target) => setFxTarget(target)}
+        onVst={(target) => {
+          const loaded =
+            target === "master"
+              ? project?.master_vst
+              : project?.tracks.find((track) => track.id === target)?.vst;
+          // A channel with a plugin opens its panel; an empty one sends you to
+          // the browser to pick something.
+          if (loaded) setVstTarget(target);
+          else setDockTab("browser");
+        }}
+        onAddPlugin={(channel, plugin) => {
+          api
+            .vstAdd(channel, plugin.path)
+            .then(() => {
+              const ref = {
+                path: plugin.path,
+                name: plugin.name,
+                uid: plugin.uid,
+                instrument: plugin.instrument,
+                enabled: true,
+                params: {},
+                state: "",
+              };
+              if (channel === "master") mutate((p) => ({ ...p, master_vst: ref }));
+              else {
+                updateTrack(channel, { vst: ref });
+                setSelectedTrack(channel);
+              }
+              setVstTarget(channel);
+            })
+            .catch((reason) => setError(String(reason)));
+        }}
         onLoadSample={loadSample}
         onNoteOn={noteOn}
         onNoteOff={noteOff}

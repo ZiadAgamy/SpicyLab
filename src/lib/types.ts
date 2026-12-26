@@ -30,6 +30,21 @@ export type Sample = {
   root_note: number;
 };
 
+/**
+ * A VST3 plugin on a channel. `path` is the plugin file the engine loads;
+ * `state` is the plugin's own saved blob, kept so the project reopens the way
+ * it sounded.
+ */
+export type VstRef = {
+  path: string;
+  name: string;
+  uid?: string;
+  instrument?: boolean;
+  enabled: boolean;
+  params: Record<string, number>;
+  state?: string;
+};
+
 export type Track = {
   id: string;
   name: string;
@@ -51,6 +66,8 @@ export type Track = {
   automation: AutomationLane[];
   /** Whether the arrangement is showing this channel's automation lane. */
   show_automation: boolean;
+  /** A VST3 plugin on this channel, when one is loaded. */
+  vst?: VstRef | null;
 };
 
 /** One note in a MIDI clip. `start` and `length` are in beats. */
@@ -131,6 +148,8 @@ export type Project = {
   media: MediaAsset[];
   master_gain: number;
   master_fx: FxSlot[];
+  /** A VST3 plugin on the master bus, when one is loaded. */
+  master_vst?: VstRef | null;
 };
 
 export const TRACK_COLORS = ["#d9382f", "#c08a3e", "#4e8f86", "#4e7fb0", "#8b6fae"];
