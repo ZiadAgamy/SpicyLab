@@ -14,6 +14,7 @@ import type {
   TrackKind,
 } from "./lib/types";
 import {
+  BEATS_PER_BAR,
   TRACK_COLORS,
   clipLengthBeats,
   isMidiClip,
@@ -1074,6 +1075,30 @@ export default function App() {
     setSelectedClip(copy.id);
   }, [mutate, selectedClip]);
 
+  /** Arrow keys move the selected clip one grid step; with Shift held the step
+   *  is a sixteenth, for fine placing. */
+  const nudgeClip = useCallback(
+    (direction: -1 | 1, fine: boolean) => {
+      if (!selectedClip) return;
+      const step = fine
+        ? 0.25
+        : snap === "bar"
+          ? BEATS_PER_BAR
+          : snap === "half"
+            ? 0.5
+            : 1;
+      mutate((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) =>
+          c.id === selectedClip
+            ? { ...c, start_beat: Math.max(0, c.start_beat + direction * step) }
+            : c
+        ),
+      }));
+    },
+    [mutate, selectedClip, snap]
+  );
+
   const copyClip = useCallback(() => {
     const p = projectRef.current;
     if (!p || !selectedClip) return;
@@ -1174,6 +1199,10 @@ export default function App() {
         if (!selectedClip) return;
         event.preventDefault();
         deleteClip();
+      } else if (key === "arrowleft" || key === "arrowright") {
+        if (!selectedClip) return;
+        event.preventDefault();
+        nudgeClip(key === "arrowleft" ? -1 : 1, event.shiftKey);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1184,6 +1213,7 @@ export default function App() {
     copyClip,
     pasteClip,
     deleteClip,
+    nudgeClip,
     onPlay,
     onStop,
     recording,
