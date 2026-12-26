@@ -29,6 +29,7 @@ import Settings from "./components/Settings";
 import FxRack from "./components/FxRack";
 import PluginPanel from "./components/PluginPanel";
 import SetupWizard from "./components/SetupWizard";
+import ColorPalette from "./components/ColorPalette";
 import Export from "./components/Export";
 import type { MenuGroup } from "./components/AppMenu";
 import ContextMenu from "./components/ContextMenu";
@@ -86,6 +87,7 @@ export default function App() {
   // First run on this machine: the wizard opens by itself once, then never
   // again once Finish has recorded it. The flag is localStorage, so it is per
   // machine and per user profile, not per project.
+  const [colorPick, setColorPick] = useState<{ id: string; x: number; y: number } | null>(null);
   const [setupOpen, setSetupOpen] = useState(() => {
     try {
       return localStorage.getItem("spicylab.setup") !== "done";
@@ -537,6 +539,11 @@ export default function App() {
     [mutate]
   );
 
+  /** Open the colour palette for a track at the point it was asked for. */
+  const openColor = useCallback((id: string, x: number, y: number) => {
+    setColorPick({ id, x, y });
+  }, []);
+
   const cycleColor = useCallback(
     (id: string) => {
       mutate((p) => ({
@@ -957,24 +964,25 @@ export default function App() {
         items: [
           { label: "Mute", onSelect: () => toggleMute(trackId) },
           { label: "Solo", onSelect: () => toggleSolo(trackId) },
-          { label: "Change colour", onSelect: () => cycleColor(trackId) },
+          { label: "Change colour", onSelect: () => openColor(trackId, x, y) },
           { label: "Move up", onSelect: () => moveTrack(trackId, -1) },
           { label: "Move down", onSelect: () => moveTrack(trackId, 1) },
           { label: "Delete track", onSelect: () => deleteTrack(trackId), danger: true },
         ],
       });
     },
-    [cycleColor, deleteTrack, moveTrack, toggleMute, toggleSolo]
+    [openColor, cycleColor, deleteTrack, moveTrack, toggleMute, toggleSolo]
   );
 
   const importPath = useCallback(
-    async (path: string, atBeat?: number) => {
+    async (path: string, atBeat?: number, ontoTrack?: string) => {
       setBusy(true);
       try {
         const asset = await api.importAudio(path);
         const beats = atBeat ?? transport?.beats ?? 0;
         mutate((prev) => {
-          const existing = prev.tracks.find((t) => t.id === selectedTrack && t.kind === "audio")
+          const wanted = ontoTrack ?? selectedTrack;
+          const existing = prev.tracks.find((t) => t.id === wanted && t.kind === "audio")
             ?? prev.tracks.find((t) => t.kind === "audio");
           const track = existing ?? makeTrack("audio", prev.tracks.length);
           const tracks = existing ? prev.tracks : [...prev.tracks, track];
@@ -1094,6 +1102,71 @@ export default function App() {
     },
     [mutate, flashNotice]
   );
+
+  /** Put a plugin on a channel: from the browser's row, or a drop on a track. */
+  const addPluginTo = useCallback(
+    (channel: string, plugin: api.VstInfo) => {
+      api
+        .vstAdd(channel, plugin.path)
+        .then(() => {
+          const ref = {
+            path: plugin.path,
+            name: plugin.name,
+            uid: plugin.uid,
+            instrument: plugin.instrument,
+            enabled: true,
+            params: {},
+            state: "",
+          };
+          if (channel === "master") mutate((p) => ({ ...p, master_vst: ref }));
+          else {
+            updateTrack(channel, { vst: ref });
+            setSelectedTrack(channel);
+          }
+          setVstTarget(channel);
+        })
+        .catch((reason) => setError(String(reason)));
+    },
+    [mutate, updateTrack],
+  );
+
+  // A row dragged out of the browser lands on whichever track it is dropped
+  // on: a sample becomes a clip at that point in the timeline, a plugin goes
+  // on that track's channel.
+  useEffect(() => {
+    const onDrop = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          x: number;
+          y: number;
+          payload:
+            | { kind: "sample"; path: string }
+            | { kind: "plugin"; plugin: api.VstInfo };
+        }>
+      ).detail;
+      if (!detail) return;
+      const under = document.elementFromPoint(detail.x, detail.y);
+      const row = under?.closest<HTMLElement>("[data-track-id]");
+      const trackId = row?.getAttribute("data-track-id") ?? null;
+      if (trackId === null) return;
+      if (detail.payload.kind === "plugin") {
+        addPluginTo(trackId, detail.payload.plugin);
+        return;
+      }
+      const lane = under?.closest<HTMLElement>(".lane");
+      let beat: number | undefined;
+      if (lane) {
+        const perBeat = Number(lane.getAttribute("data-ppb") ?? "0");
+        if (perBeat > 0) {
+          const rect = lane.getBoundingClientRect();
+          beat = Math.max(0, (detail.x - rect.left) / perBeat);
+        }
+      }
+      void importPath(detail.payload.path, beat, trackId);
+    };
+    window.addEventListener("spicylab:browser-drop", onDrop);
+    return () => window.removeEventListener("spicylab:browser-drop", onDrop);
+  }, [addPluginTo, importPath]);
 
   const importClick = useCallback(async () => {
     try {
@@ -1557,6 +1630,20 @@ export default function App() {
         }}
         onClose={() => setFxTarget(null)}
       />
+      {colorPick !== null && (
+        <ColorPalette
+          x={colorPick.x}
+          y={colorPick.y}
+          current={
+            project?.tracks.find((track) => track.id === colorPick.id)?.color ?? TRACK_COLORS[0]
+          }
+          onPick={(color) => {
+            updateTrack(colorPick.id, { color });
+            setColorPick(null);
+          }}
+          onClose={() => setColorPick(null)}
+        />
+      )}
       <SetupWizard
         open={setupOpen}
         onClose={() => setSetupOpen(false)}
@@ -1624,7 +1711,7 @@ export default function App() {
           selectedTrack={selectedTrack}
           onSelect={setSelectedTrack}
           onRename={renameTrack}
-          onColor={cycleColor}
+          onColor={openColor}
           onMute={toggleMute}
           onSolo={toggleSolo}
           onDelete={deleteTrack}
@@ -1706,28 +1793,7 @@ export default function App() {
           if (loaded) setVstTarget(target);
           else setDockTab("browser");
         }}
-        onAddPlugin={(channel, plugin) => {
-          api
-            .vstAdd(channel, plugin.path)
-            .then(() => {
-              const ref = {
-                path: plugin.path,
-                name: plugin.name,
-                uid: plugin.uid,
-                instrument: plugin.instrument,
-                enabled: true,
-                params: {},
-                state: "",
-              };
-              if (channel === "master") mutate((p) => ({ ...p, master_vst: ref }));
-              else {
-                updateTrack(channel, { vst: ref });
-                setSelectedTrack(channel);
-              }
-              setVstTarget(channel);
-            })
-            .catch((reason) => setError(String(reason)));
-        }}
+        onAddPlugin={addPluginTo}
         onLoadSample={loadSample}
         onNoteOn={noteOn}
         onNoteOff={noteOff}

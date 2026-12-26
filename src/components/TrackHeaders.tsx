@@ -10,7 +10,7 @@ type Props = {
   selectedTrack: string | null;
   onSelect: (id: string) => void;
   onRename: (id: string, name: string) => void;
-  onColor: (id: string) => void;
+  onColor: (id: string, x: number, y: number) => void;
   onMute: (id: string) => void;
   onSolo: (id: string) => void;
   onDelete: (id: string) => void;
@@ -119,6 +119,7 @@ export default function TrackHeaders({
         {tracks.map((track, index) => (
           <div
             key={track.id}
+            data-track-id={track.id}
             className={`trow${selectedTrack === track.id ? " sel" : ""}${
               dragFrom === index ? " dragging" : ""
             }`}

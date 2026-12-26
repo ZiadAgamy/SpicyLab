@@ -3138,3 +3138,58 @@ select,
   color: var(--txt);
   border-color: #4a4741;
 }
+
+/* A row dragged out of the browser and the track it would land on. */
+.drop-target {
+  outline: 1px solid var(--red);
+  outline-offset: -1px;
+  background: rgba(217, 56, 47, 0.1);
+}
+.drag-ghost {
+  position: fixed;
+  z-index: 4000;
+  pointer-events: none;
+  padding: 3px 7px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--bone);
+  background: #1a1918;
+  border: 1px solid var(--red);
+}
+
+/* The track colour palette, opened from "Change colour". */
+.color-pop {
+  position: fixed;
+  z-index: 3000;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.55);
+}
+.color-pop-title {
+  font-family: var(--cond);
+  font-weight: 600;
+  font-size: 9.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--txt3);
+}
+.color-swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 20px);
+  gap: 6px;
+}
+.swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #0d0c0b;
+  cursor: pointer;
+}
+.swatch.on {
+  outline: 1px solid var(--bone);
+  outline-offset: 1px;
+}

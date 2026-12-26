@@ -474,6 +474,8 @@ export default function Arrangement({
             {project.tracks.map((track, index) => (
               <div
                 key={track.id}
+                data-track-id={track.id}
+                data-ppb={pxPerBeat}
                 className={`lane${index % 2 === 1 ? " alt" : ""}${
                   selectedTrack === track.id ? " sel" : ""
                 }`}

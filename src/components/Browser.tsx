@@ -14,13 +14,18 @@ type Props = {
   onSample: (path: string) => void;
 };
 
+type DragPayload =
+  | { kind: "sample"; path: string }
+  | { kind: "plugin"; plugin: api.VstInfo };
+
 const PEAKS = 260;
 
 /**
  * The browser's two shelves: the VST3 plugins on the machine, and the sample
  * packs that ship with the app. A single click on a sample auditions it in the
  * panel on the right and draws its waveform; it never touches the timeline.
- * The + on a row is the only thing that puts a sample on a track.
+ * Dragging a row onto a track puts it there, and the + does the same without a
+ * drag.
  */
 export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
   const [plugins, setPlugins] = useState<api.VstInfo[] | null>(null);
@@ -42,6 +47,19 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
   const bufferRef = useRef<AudioBuffer | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Dragging a row out of the browser: the payload is held here, a ghost
+  // follows the pointer, and the track row under it is outlined.
+  const dragRef = useRef<{
+    x: number;
+    y: number;
+    label: string;
+    payload: DragPayload;
+    onClick: () => void;
+  } | null>(null);
+  const movedRef = useRef(false);
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+  const hoverRef = useRef<HTMLElement | null>(null);
 
   const scan = () => {
     setBusy(true);
@@ -65,8 +83,7 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
       });
   }, []);
 
-  // One audio context for the browser's life, and nothing left playing when
-  // the shelf goes away.
+  // -- preview ------------------------------------------------------------
   const context = () => {
     if (ctxRef.current === null) {
       ctxRef.current = new AudioContext();
@@ -121,7 +138,6 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
       .then((response) => response.arrayBuffer())
       .then((data) => context().decodeAudioData(data))
       .then((buffer) => {
-        if (sample.path !== sample.path) return;
         bufferRef.current = buffer;
         setSeconds(buffer.duration);
         setRate(buffer.sampleRate);
@@ -144,7 +160,6 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
       .catch((reason) => setPreviewError(String(reason)));
   };
 
-  // Draw the peaks whenever they change.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null || peaks === null) return;
@@ -170,6 +185,84 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
     ctx.fillRect(0, mid, width, 1);
   }, [peaks]);
 
+  // -- drag out of the browser -------------------------------------------
+  const startDrag = (
+    event: React.PointerEvent,
+    label: string,
+    payload: DragPayload,
+    onClick: () => void,
+  ) => {
+    if (event.button !== 0) return;
+    dragRef.current = { x: event.clientX, y: event.clientY, label, payload, onClick };
+    movedRef.current = false;
+  };
+
+  useEffect(() => {
+    const clear = () => {
+      hoverRef.current?.classList.remove("drop-target");
+      hoverRef.current = null;
+      if (ghostRef.current !== null) {
+        ghostRef.current.remove();
+        ghostRef.current = null;
+      }
+    };
+    const move = (event: PointerEvent) => {
+      const state = dragRef.current;
+      if (state === null) return;
+      if (
+        !movedRef.current &&
+        Math.abs(event.clientX - state.x) + Math.abs(event.clientY - state.y) < 6
+      ) {
+        return;
+      }
+      movedRef.current = true;
+      if (ghostRef.current === null) {
+        const ghost = document.createElement("div");
+        ghost.className = "drag-ghost";
+        ghost.textContent = state.label;
+        document.body.appendChild(ghost);
+        ghostRef.current = ghost;
+      }
+      const ghost = ghostRef.current;
+      if (ghost !== null) {
+        ghost.style.left = `${event.clientX + 14}px`;
+        ghost.style.top = `${event.clientY + 12}px`;
+      }
+      const under = document.elementFromPoint(event.clientX, event.clientY);
+      const row = under?.closest<HTMLElement>("[data-track-id]") ?? null;
+      if (row !== hoverRef.current) {
+        hoverRef.current?.classList.remove("drop-target");
+        row?.classList.add("drop-target");
+        hoverRef.current = row;
+      }
+    };
+    const up = (event: PointerEvent) => {
+      const state = dragRef.current;
+      if (state === null) return;
+      const dragged = movedRef.current;
+      dragRef.current = null;
+      movedRef.current = false;
+      clear();
+      if (!dragged) {
+        state.onClick();
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent("spicylab:browser-drop", {
+          detail: { x: event.clientX, y: event.clientY, payload: state.payload },
+        }),
+      );
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      clear();
+    };
+  }, []);
+
+  // -- lists --------------------------------------------------------------
   const shown = useMemo(() => {
     // The setup wizard decides which plugins appear here; with no choice saved
     // yet, everything the machine has is offered.
@@ -217,7 +310,7 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
             <ArrowClockwise size={11} weight={ACTION_WEIGHT} />
             {busy ? "Scanning" : "Rescan"}
           </button>
-          <span className="browser-dest">Adds to {destination}</span>
+          <span className="browser-dest">Drag onto a track, or adds to {destination}</span>
         </div>
 
         {error && <p className="browser-note error">{error}</p>}
@@ -237,15 +330,21 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
               const why =
                 target === null
                   ? "Pick a track first: this is an instrument"
-                  : `Add to ${target === "master" ? "the master bus" : selectedTrack?.name}`;
+                  : `Add to ${target === "master" ? "the master bus" : selectedTrack?.name}, or drag onto a track`;
               return (
                 <button
                   key={`${plugin.uid}-${plugin.path}`}
                   className="browser-row"
                   disabled={target === null}
                   title={why}
-                  onClick={() => {
-                    if (target !== null) onAdd(target, plugin);
+                  onPointerDown={(event) => {
+                    if (target === null) return;
+                    startDrag(
+                      event,
+                      plugin.name,
+                      { kind: "plugin", plugin },
+                      () => onAdd(target, plugin),
+                    );
                   }}
                 >
                   <Plugs size={13} weight={ACTION_WEIGHT} />
@@ -268,7 +367,9 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
             <span className="browser-note">No sample packs found beside the app.</span>
           )}
           {sampleShown.length > 0 && (
-            <span className="browser-dest">Click to hear it, + to put it on a track</span>
+            <span className="browser-dest">
+              Click to hear it, drag it or + to put it on a track
+            </span>
           )}
         </div>
 
@@ -281,7 +382,14 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
                 role="button"
                 tabIndex={0}
                 title={`${sample.pack}: ${sample.name}`}
-                onClick={() => audition(sample)}
+                onPointerDown={(event) => {
+                  startDrag(
+                    event,
+                    sample.name.replace(/\.wav$/i, ""),
+                    { kind: "sample", path: sample.path },
+                    () => audition(sample),
+                  );
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") audition(sample);
                 }}
@@ -295,6 +403,7 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
                 <button
                   className="sample-add"
                   title="Put this sample on the timeline"
+                  onPointerDown={(event) => event.stopPropagation()}
                   onClick={(event) => {
                     event.stopPropagation();
                     onSample(sample.path);
@@ -335,11 +444,7 @@ export default function Browser({ selectedTrack, onAdd, onSample }: Props) {
                 disabled={bufferRef.current === null}
                 title="Play or stop the preview"
               >
-                {playing ? (
-                  <Stop size={11} weight="fill" />
-                ) : (
-                  <Play size={11} weight="fill" />
-                )}
+                {playing ? <Stop size={11} weight="fill" /> : <Play size={11} weight="fill" />}
                 {playing ? "Stop" : "Play"}
               </button>
               <button
