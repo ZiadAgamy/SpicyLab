@@ -186,14 +186,12 @@ export default function ClipEditor({
     });
     ctx.fillStyle = "rgba(217, 56, 47, 0.45)";
     ctx.fillRect(0, mid, width, 1);
-    // the region: two handles and a dim wash outside it
     ctx.fillStyle = "rgba(20, 19, 18, 0.55)";
     ctx.fillRect(0, 0, Math.max(0, fromX), height);
     ctx.fillRect(toX, 0, Math.max(0, width - toX), height);
     ctx.fillStyle = "#d9382f";
     ctx.fillRect(Math.max(0, fromX - 1), 0, 2, height);
     ctx.fillRect(Math.min(width - 2, toX - 1), 0, 2, height);
-    // the fades, drawn where they will be applied
     ctx.strokeStyle = "rgba(232, 225, 212, 0.75)";
     ctx.lineWidth = 1;
     const inPx = duration > 0 ? (fadeInMs / 1000 / duration) * width : 0;

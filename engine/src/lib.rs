@@ -811,7 +811,6 @@ impl EngineHandle {
             return;
         }
         self.shared.playing.store(false, Ordering::Relaxed);
-        // release any held notes
         if let Ok(mut notes) = self.shared.notes.lock() {
             notes.push(NoteEvent {
                 track_id: String::new(),
@@ -2545,7 +2544,6 @@ where
                 }
             }
 
-            // master bus
             let click_on = playing && state.metronome.load(Ordering::Relaxed);
             let mut master_peak = 0.0f32;
             for index in 0..frames {
