@@ -3,7 +3,7 @@
 # Installs into the current user's XDG dirs; no root needed.
 set -e
 
-LAUNCHER="${SPICYLAB_LAUNCHER:-/home/desktop/bin/spicylab.sh}"
+LAUNCHER="${SPICYLAB_LAUNCHER:-$HOME/.local/bin/spicylab}"
 ICON_SOURCE="${SPICYLAB_ICON:-$(dirname "$0")/../src-tauri/icons/128x128@2x.png}"
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
