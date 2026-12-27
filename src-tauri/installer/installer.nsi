@@ -291,6 +291,10 @@ Var VstFolderField
 Var WantDesktop
 
 Function VstPageShow
+  ; start on the standard VST3 folder rather than an empty box
+  ${If} $VstFolder == ""
+    StrCpy $VstFolder "$COMMONFILES\VST3"
+  ${EndIf}
   !insertmacro MUI_HEADER_TEXT "VST plugins" "Where your VST3 plugins live"
   nsDialogs::Create 1018
   Pop $0
@@ -332,7 +336,8 @@ Function ComponentsPageShow
   ${NSD_CreateLabel} 0 0 100% 54u "SpicyLab installs:$\r$\n    the application and its audio engine$\r$\n    factory instruments, loops and the default project$\r$\n    the .spicy project file association$\r$\n    Start Menu entry (and a Desktop shortcut if you tick it below)"
   Pop $0
   ${DriveSpace} "$INSTDIR" "/D=F /S=M" $1
-  ${NSD_CreateLabel} 0 58u 100% 26u "Space required: {{estimated_size}} MB$\r$\nSpace available on this drive: $1 MB"
+  IntOp $2 {{estimated_size}} / 1024
+  ${NSD_CreateLabel} 0 58u 100% 26u "Space required: $2 MB$\r$\nSpace available on this drive: $1 MB"
   Pop $0
   ${NSD_CreateCheckbox} 0 92u 100% 12u "Create a Desktop shortcut"
   Pop $WantDesktop

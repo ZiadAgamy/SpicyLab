@@ -56,8 +56,10 @@
       "nsis": {
         "installerIcon": "installer/pepperbox.ico",
         "template": "installer/installer.nsi",
-        "sidebarImage": "installer/sidebar.bmp"
+        "sidebarImage": "installer/sidebar.bmp",
+        "installMode": "perMachine"
       }
-    }
+    },
+    "licenseFile": "../LICENSE"
   }
 }
