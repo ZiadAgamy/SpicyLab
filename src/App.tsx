@@ -46,6 +46,7 @@ import type { MenuGroup } from "./components/AppMenu";
 import { MenuStrip } from "./components/MenuBar";
 import Options, { type OptionsCategory } from "./components/Options";
 import QuitConfirm from "./components/QuitConfirm";
+import Details from "./components/Details";
 import OpenFailed from "./components/OpenFailed";
 import type { MenuBarPosition, MenuBarStyle } from "./components/MenuBar";
 import type { SpicyDevice, SpicyEffect } from "./lib/devices";
@@ -151,6 +152,7 @@ export default function App() {
     }
   });
   const [exportOpen, setExportOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // Which of the three menu-bar shapes is in use. Remembered per machine, like
   // the setup flag, so it comes back the way he left it.
   const [menuStyle, setMenuStyle] = useState<MenuBarStyle>(() => {
@@ -2327,6 +2329,11 @@ export default function App() {
           hint: "Write the notes out as a MIDI file",
         },
         { label: "Export mix", onSelect: () => setExportOpen(true), hint: "Render the mix to a file" },
+        {
+          label: "Project details…",
+          onSelect: () => setDetailsOpen(true),
+          hint: "Title, artist, album, genre and the cover that goes in the export",
+        },
       ],
     },
     {
@@ -2516,6 +2523,17 @@ export default function App() {
         onStartEmpty={() => {
           void api.projectDismissFailure().catch(() => undefined);
           setOpenFailure(null);
+        }}
+      />
+
+      <Details
+        open={detailsOpen}
+        meta={project?.meta}
+        onClose={() => setDetailsOpen(false)}
+        onSave={(meta) => {
+          mutate((prev) => ({ ...prev, meta }));
+          setDetailsOpen(false);
+          flashNotice("Project details saved");
         }}
       />
 

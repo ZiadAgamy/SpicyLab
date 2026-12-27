@@ -539,6 +539,17 @@ fn project_save_packed(
     state.engine()?.save_packed(&path, project)
 }
 
+/// Choose the cover picture that goes into the project details.
+#[tauri::command]
+fn pick_cover_image(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let picked = rfd::FileDialog::new()
+        .set_parent(&window)
+        .set_title("Choose a cover image")
+        .add_filter("Image", &["png", "jpg", "jpeg", "gif", "webp"])
+        .pick_file();
+    Ok(picked.map(|path| path.display().to_string()))
+}
+
 #[tauri::command]
 fn pick_project_file(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
     let picked = rfd::FileDialog::new().set_parent(&window)
@@ -1388,7 +1399,20 @@ fn render_from_args(engine: &EngineHandle, path: &str) -> Result<f64, String> {
         .fold(0.0f64, f64::max)
         .max(4.0);
     let rendered = engine.render(&project, end)?;
-    spicylab_engine::export::encode(&rendered, std::path::Path::new(path), "wav", 24, 0)?;
+    // The extension picks the format, so a headless render can be any of the
+    // ones the export writes, with the project's details in the file.
+    let format = std::path::Path::new(path)
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_else(|| "wav".to_string());
+    spicylab_engine::export::encode_with_meta(
+        &rendered,
+        std::path::Path::new(path),
+        &format,
+        24,
+        256,
+        Some(&project.meta),
+    )?;
     Ok(rendered.seconds)
 }
 
@@ -1557,6 +1581,7 @@ fn main() {
             project_save,
             project_save_packed,
             pick_project_file,
+            pick_cover_image,
             pick_open_project,
             project_path,
             project_open,

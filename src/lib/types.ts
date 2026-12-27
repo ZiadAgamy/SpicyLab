@@ -203,7 +203,19 @@ export type FxSlot = {
   params: Record<string, number>;
 };
 
+/** What the song is called and who made it: written into exported files. */
+export type ProjectMeta = {
+  title: string;
+  artist: string;
+  album: string;
+  genre: string;
+  /** A cover image on disk, embedded into files that can carry one. */
+  cover: string;
+};
+
 export type Project = {
+  /** Title, artist, album, genre and cover, for the exported files. */
+  meta?: ProjectMeta;
   name: string;
   tempo: number;
   /** Tempo changes after the start. Empty plays at the project tempo throughout. */

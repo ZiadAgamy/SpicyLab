@@ -237,3 +237,6 @@ export const projectOpenFailure = () => invoke<OpenFailure | null>("project_open
 /** Put the backup back in place of the project that would not open. */
 export const projectRecoverBackup = () => invoke<Project>("project_recover_backup");
 export const projectDismissFailure = () => invoke<void>("project_dismiss_failure");
+
+/** Choose the cover picture for the project details. */
+export const pickCoverImage = () => invoke<string | null>("pick_cover_image");
