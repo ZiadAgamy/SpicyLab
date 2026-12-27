@@ -44,6 +44,12 @@ export const projectLoad = () => invoke<Project>("project_load");
 /** Freeze a channel, or unfreeze it if it already is. Returns the project. */
 export const trackFreeze = (trackId: string) =>
   invoke<Project>("track_freeze", { trackId });
+
+/** Read a MIDI file into the project as instrument channels. */
+export const midiImport = () => invoke<Project>("midi_import");
+
+/** Write the project's notes out as a MIDI file; returns the path written. */
+export const midiExport = () => invoke<string>("midi_export");
 /** The dock tab named on the command line, for layout proofs. */
 export const launchTab = () => invoke<string | null>("launch_tab");
 /** True when the app was started with --export, for proofs. */

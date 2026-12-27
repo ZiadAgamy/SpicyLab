@@ -1,7 +1,7 @@
 // SpicyLab desktop shell: Tauri window around the real audio engine.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use spicylab_engine::project::{Clip, MediaAsset, Project, Track};
+use spicylab_engine::project::{Clip, MediaAsset, Note, Project, Track};
 use spicylab_engine::{
     EngineHandle, EngineStatus, InputInfo, MixerState, RecordedTake, TransportState,
 };
@@ -1111,6 +1111,172 @@ fn restore_window(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
     let _ = window.set_position(tauri::PhysicalPosition::new(state.x, state.y));
 }
 
+/// The value after `--flag`, when the flag is on the command line.
+fn arg_after(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|arg| arg == flag)
+        .and_then(|index| args.get(index + 1))
+        .cloned()
+}
+
+/// An id that nothing in the project is using yet.
+fn fresh_id(prefix: &str, taken: &[String]) -> String {
+    let mut number = taken.len() + 1;
+    loop {
+        let candidate = format!("{prefix}-{number}");
+        if !taken.iter().any(|id| id == &candidate) {
+            return candidate;
+        }
+        number += 1;
+    }
+}
+
+/// Read a MIDI file into the open project: every part that has notes becomes an
+/// instrument channel with one clip, laid out from the top of the timeline.
+/// The project is saved, so the import is on disk the moment it appears.
+fn midi_into_project(engine: &EngineHandle, path: &str) -> Result<Project, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("cannot read {path}: {error}"))?;
+    let smf = spicylab_engine::smf::parse(&bytes)?;
+    let mut project = engine.load_project()?;
+    let bar = project.time_sig.first().copied().unwrap_or(4).max(1) as f64;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let palette = ["#d9382f", "#c08a3e", "#4e8f86", "#4e7fb0", "#8b6fae"];
+    let mut added = 0usize;
+    for part in smf.tracks.iter() {
+        if part.notes.is_empty() {
+            continue;
+        }
+        added += 1;
+        let track_ids: Vec<String> = project.tracks.iter().map(|t| t.id.clone()).collect();
+        let track_id = fresh_id("track", &track_ids);
+        let name = if part.name.is_empty() {
+            format!("MIDI {added}")
+        } else {
+            part.name.clone()
+        };
+        let color = palette[project.tracks.len() % palette.len()].to_string();
+        project.tracks.push(Track {
+            id: track_id.clone(),
+            name: name.clone(),
+            kind: "instrument".to_string(),
+            color,
+            ..Default::default()
+        });
+        let end = part
+            .notes
+            .iter()
+            .map(|note| note.start + note.length)
+            .fold(0.0f64, f64::max);
+        let length_beats = ((end / bar).ceil().max(1.0)) * bar;
+        let clip_ids: Vec<String> = project.clips.iter().map(|c| c.id.clone()).collect();
+        let clip_id = fresh_id(&format!("clip-midi-{stamp}"), &clip_ids);
+        let mut clip = Clip {
+            id: clip_id,
+            track_id,
+            name,
+            start_beat: 0.0,
+            kind: "midi".to_string(),
+            length_beats,
+            ..Default::default()
+        };
+        clip.notes = part
+            .notes
+            .iter()
+            .enumerate()
+            .map(|(index, note)| Note {
+                id: format!("note-{stamp}-{added}-{index}"),
+                pitch: note.pitch,
+                start: note.start,
+                length: note.length,
+                velocity: note.velocity,
+            })
+            .collect();
+        project.clips.push(clip);
+    }
+    if added == 0 {
+        return Err("that MIDI file has no notes in it".to_string());
+    }
+    let path = engine.project_path().display().to_string();
+    engine.save_as(&path, project)
+}
+
+/// Write the project's notes out as a MIDI file. Returns how many notes went in.
+fn midi_out_of_project(engine: &EngineHandle, path: &str) -> Result<usize, String> {
+    let project = engine.load_project()?;
+    let mut parts = Vec::new();
+    let mut count = 0usize;
+    for track in project.tracks.iter() {
+        if track.bus {
+            continue;
+        }
+        let mut notes = Vec::new();
+        for clip in project
+            .clips
+            .iter()
+            .filter(|clip| clip.track_id == track.id && clip.kind == "midi")
+        {
+            for note in clip.notes.iter() {
+                notes.push(spicylab_engine::smf::SmfNote {
+                    pitch: note.pitch,
+                    start: clip.start_beat + note.start,
+                    length: note.length,
+                    velocity: note.velocity,
+                });
+            }
+        }
+        if notes.is_empty() {
+            continue;
+        }
+        count += notes.len();
+        parts.push(spicylab_engine::smf::SmfTrack {
+            name: track.name.clone(),
+            notes,
+        });
+    }
+    if parts.is_empty() {
+        return Err("this project has no MIDI notes to write out".to_string());
+    }
+    let smf = spicylab_engine::smf::Smf {
+        ppq: 960,
+        tempo: project.tempo,
+        tracks: parts,
+    };
+    let bytes = spicylab_engine::smf::write(&smf);
+    std::fs::write(path, &bytes).map_err(|error| format!("cannot write {path}: {error}"))?;
+    Ok(count)
+}
+
+#[tauri::command]
+fn midi_import(window: tauri::WebviewWindow, state: State<'_, AppState>) -> Result<Project, String> {
+    let picked = rfd::FileDialog::new()
+        .set_parent(&window)
+        .set_title("Import a MIDI file")
+        .add_filter("MIDI", &["mid", "midi", "smf"])
+        .pick_file();
+    let path = picked.ok_or_else(|| "no MIDI file picked".to_string())?;
+    let engine = state.engine()?;
+    midi_into_project(&engine, &path.display().to_string())
+}
+
+#[tauri::command]
+fn midi_export(window: tauri::WebviewWindow, state: State<'_, AppState>) -> Result<String, String> {
+    let engine = state.engine()?;
+    let project = engine.load_project()?;
+    let picked = rfd::FileDialog::new()
+        .set_parent(&window)
+        .set_title("Export MIDI")
+        .add_filter("MIDI", &["mid"])
+        .set_file_name(format!("{}.mid", project.name))
+        .save_file();
+    let path = picked.ok_or_else(|| "no place picked to save the MIDI file".to_string())?;
+    let path = path.display().to_string();
+    midi_out_of_project(&engine, &path)?;
+    Ok(path)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
@@ -1123,6 +1289,8 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .cloned();
     let open_path = project_arg(&args);
+    let midi_in = arg_after(&args, "--midi-in");
+    let midi_out = arg_after(&args, "--midi-out");
 
     let (wanted_device, wanted_buffer) = read_audio_settings();
     let state = match spicylab_engine::start_with(wanted_device, wanted_buffer) {
@@ -1148,6 +1316,22 @@ fn main() {
             }
             if let Some(path) = &import_path {
                 import_from_args(&engine, path);
+            }
+            if let Some(path) = &midi_in {
+                match midi_into_project(&engine, path) {
+                    Ok(project) => println!(
+                        "spicylab: imported MIDI {path} ({} tracks, {} clips)",
+                        project.tracks.len(),
+                        project.clips.len()
+                    ),
+                    Err(error) => eprintln!("spicylab: --midi-in failed: {error}"),
+                }
+            }
+            if let Some(path) = &midi_out {
+                match midi_out_of_project(&engine, path) {
+                    Ok(count) => println!("spicylab: wrote {count} notes to {path}"),
+                    Err(error) => eprintln!("spicylab: --midi-out failed: {error}"),
+                }
             }
             AppState {
                 engine: Some(engine),
@@ -1253,6 +1437,8 @@ fn main() {
             export_audio,
             track_freeze,
             export_stems,
+            midi_import,
+            midi_export,
             mixer_state,
             vst_scan,
             vst_scan_report,

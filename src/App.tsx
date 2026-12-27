@@ -1058,6 +1058,27 @@ export default function App() {
   );
 
   /** Freeze a channel, or put its clips back. The engine hands the project back. */
+  /** Bring a MIDI file in: its parts become instrument channels. */
+  const importMidi = useCallback(async () => {
+    try {
+      const next = await api.midiImport();
+      setProject(next);
+    } catch (e) {
+      const text = String(e);
+      if (!text.includes("no MIDI file picked")) setError(text);
+    }
+  }, []);
+
+  /** Write the project's notes out as a MIDI file. */
+  const exportMidi = useCallback(async () => {
+    try {
+      await api.midiExport();
+    } catch (e) {
+      const text = String(e);
+      if (!text.includes("no place picked")) setError(text);
+    }
+  }, []);
+
   const freezeTrack = useCallback((id: string) => {
     void api
       .trackFreeze(id)
@@ -2256,6 +2277,16 @@ export default function App() {
           hint: "One .spicy file with the samples inside it",
         },
         { label: "Import audio", onSelect: importClick, hint: "Bring an audio file in as a clip" },
+        {
+          label: "Import MIDI",
+          onSelect: () => void importMidi(),
+          hint: "Bring a MIDI file in as instrument channels",
+        },
+        {
+          label: "Export MIDI",
+          onSelect: () => void exportMidi(),
+          hint: "Write the notes out as a MIDI file",
+        },
         { label: "Export mix", onSelect: () => setExportOpen(true), hint: "Render the mix to a file" },
       ],
     },

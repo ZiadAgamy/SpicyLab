@@ -22,6 +22,7 @@ pub mod fx;
 pub mod opus_out;
 pub mod pack;
 pub mod project;
+pub mod smf;
 pub mod stretch;
 pub mod vst;
 use project::{Project, Track};

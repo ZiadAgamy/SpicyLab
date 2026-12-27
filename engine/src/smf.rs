@@ -1,0 +1,351 @@
+//! Standard MIDI Files: what SpicyLab reads on import and writes on export.
+//!
+//! Only the parts a sequencer needs: notes, tempo, part names and the tick
+//! division. Times come back in beats, the unit the arrangement and the engine
+//! already work in, so nothing is converted twice.
+
+use std::collections::HashMap;
+
+/// One note, in beats from the start of its part.
+#[derive(Debug, Clone)]
+pub struct SmfNote {
+    pub pitch: u8,
+    pub start: f64,
+    pub length: f64,
+    pub velocity: f32,
+}
+
+/// One part of the file. Parts that only carry tempo come back with no notes.
+#[derive(Debug, Clone, Default)]
+pub struct SmfTrack {
+    pub name: String,
+    pub notes: Vec<SmfNote>,
+}
+
+/// A whole file: one tempo and one list of parts.
+#[derive(Debug, Clone)]
+pub struct Smf {
+    /// Ticks per quarter note.
+    pub ppq: u16,
+    pub tempo: f64,
+    pub tracks: Vec<SmfTrack>,
+}
+
+fn be16(data: &[u8], at: usize) -> u16 {
+    ((data[at] as u16) << 8) | data[at + 1] as u16
+}
+
+fn be32(data: &[u8], at: usize) -> u32 {
+    ((data[at] as u32) << 24)
+        | ((data[at + 1] as u32) << 16)
+        | ((data[at + 2] as u32) << 8)
+        | data[at + 3] as u32
+}
+
+/// A variable-length number, the way every MIDI time and length is written.
+fn read_vlq(data: &[u8], at: usize) -> Result<(u64, usize), String> {
+    let mut value: u64 = 0;
+    let mut used = 0usize;
+    loop {
+        let byte = *data
+            .get(at + used)
+            .ok_or_else(|| "a MIDI event is cut short".to_string())?;
+        value = (value << 7) | (byte & 0x7F) as u64;
+        used += 1;
+        if byte & 0x80 == 0 {
+            return Ok((value, used));
+        }
+        if used >= 8 {
+            return Err("a MIDI timing value runs on for too long".to_string());
+        }
+    }
+}
+
+fn close_note(
+    open: &mut HashMap<(u8, u8), (u64, f32)>,
+    channel: u8,
+    pitch: u8,
+    tick: u64,
+    ppq: f64,
+    out: &mut SmfTrack,
+) {
+    if let Some((start, velocity)) = open.remove(&(channel, pitch)) {
+        let length = ((tick.saturating_sub(start)) as f64 / ppq).max(0.05);
+        out.notes.push(SmfNote {
+            pitch,
+            start: start as f64 / ppq,
+            length,
+            velocity,
+        });
+    }
+}
+
+fn parse_track(
+    data: &[u8],
+    ppq: f64,
+    tempo: &mut Option<f64>,
+    out: &mut SmfTrack,
+) -> Result<(), String> {
+    let mut at = 0usize;
+    let mut tick: u64 = 0;
+    let mut running: u8 = 0;
+    let mut open: HashMap<(u8, u8), (u64, f32)> = HashMap::new();
+    while at < data.len() {
+        let (delta, used) = read_vlq(data, at)?;
+        at += used;
+        tick += delta;
+        if at >= data.len() {
+            break;
+        }
+        let mut status = data[at];
+        if status < 0x80 {
+            // Running status: the last channel message repeats, and this byte
+            // is already its first piece of data.
+            if running == 0 {
+                return Err("a MIDI event is missing its status".to_string());
+            }
+            status = running;
+        } else {
+            at += 1;
+            if status < 0xF0 {
+                running = status;
+            }
+        }
+        match status & 0xF0 {
+            0x80 => {
+                if at + 2 > data.len() {
+                    break;
+                }
+                let pitch = data[at];
+                at += 2;
+                close_note(&mut open, status & 0x0F, pitch, tick, ppq, out);
+            }
+            0x90 => {
+                if at + 2 > data.len() {
+                    break;
+                }
+                let pitch = data[at];
+                let velocity = data[at + 1];
+                at += 2;
+                if velocity == 0 {
+                    close_note(&mut open, status & 0x0F, pitch, tick, ppq, out);
+                } else {
+                    open.insert(
+                        (status & 0x0F, pitch),
+                        (tick, velocity as f32 / 127.0),
+                    );
+                }
+            }
+            0xA0 | 0xB0 | 0xE0 => {
+                at += 2;
+            }
+            0xC0 | 0xD0 => {
+                at += 1;
+            }
+            _ => {
+                if status == 0xFF {
+                    if at >= data.len() {
+                        break;
+                    }
+                    let kind = data[at];
+                    at += 1;
+                    let (len, used) = read_vlq(data, at)?;
+                    at += used;
+                    let end = (at + len as usize).min(data.len());
+                    let payload = &data[at..end];
+                    at = end;
+                    match kind {
+                        0x51 if payload.len() >= 3 => {
+                            let micros = ((payload[0] as u32) << 16)
+                                | ((payload[1] as u32) << 8)
+                                | payload[2] as u32;
+                            if micros > 0 && tempo.is_none() {
+                                *tempo = Some(60_000_000.0 / micros as f64);
+                            }
+                        }
+                        0x03 if out.name.is_empty() => {
+                            out.name = String::from_utf8_lossy(payload).trim().to_string();
+                        }
+                        _ => {}
+                    }
+                } else if status == 0xF0 || status == 0xF7 {
+                    let (len, used) = read_vlq(data, at)?;
+                    at += used + len as usize;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    // A note still held when the part ends stops where the part ends.
+    for ((channel, pitch), (start, velocity)) in open.into_iter() {
+        let length = ((tick.saturating_sub(start)) as f64 / ppq).max(0.05);
+        out.notes.push(SmfNote {
+            pitch,
+            start: start as f64 / ppq,
+            length,
+            velocity,
+        });
+        let _ = channel;
+    }
+    Ok(())
+}
+
+/// Read a MIDI file. Every part is returned, including the ones with no notes.
+pub fn parse(bytes: &[u8]) -> Result<Smf, String> {
+    if bytes.len() < 14 || &bytes[0..4] != b"MThd" {
+        return Err("this is not a MIDI file: it does not start with a MIDI header".to_string());
+    }
+    let header_len = be32(bytes, 4) as usize;
+    if header_len < 6 || bytes.len() < 8 + header_len {
+        return Err("the MIDI header is cut short".to_string());
+    }
+    let division = be16(bytes, 12);
+    if division & 0x8000 != 0 {
+        return Err("this MIDI file is timed in film frames, which this app does not read".to_string());
+    }
+    let ppq = division & 0x7FFF;
+    if ppq == 0 {
+        return Err("this MIDI file has no ticks per beat".to_string());
+    }
+    let mut at = 8 + header_len;
+    let mut tempo: Option<f64> = None;
+    let mut tracks: Vec<SmfTrack> = Vec::new();
+    while at + 8 <= bytes.len() {
+        let len = be32(bytes, at + 4) as usize;
+        let start = at + 8;
+        if start + len > bytes.len() {
+            break;
+        }
+        if &bytes[at..at + 4] == b"MTrk" {
+            let mut track = SmfTrack::default();
+            parse_track(&bytes[start..start + len], ppq as f64, &mut tempo, &mut track)?;
+            track.notes.sort_by(|a, b| {
+                a.start
+                    .partial_cmp(&b.start)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            tracks.push(track);
+        }
+        at = start + len;
+    }
+    if tracks.is_empty() {
+        return Err("this MIDI file has no parts in it".to_string());
+    }
+    Ok(Smf {
+        ppq,
+        tempo: tempo.unwrap_or(120.0),
+        tracks,
+    })
+}
+
+fn push_u16(out: &mut Vec<u8>, value: u16) {
+    out.push((value >> 8) as u8);
+    out.push(value as u8);
+}
+
+fn push_u32(out: &mut Vec<u8>, value: u32) {
+    out.push((value >> 24) as u8);
+    out.push((value >> 16) as u8);
+    out.push((value >> 8) as u8);
+    out.push(value as u8);
+}
+
+fn push_vlq(out: &mut Vec<u8>, mut value: u64) {
+    let mut bytes = [0u8; 10];
+    let mut count = 0usize;
+    loop {
+        bytes[count] = (value & 0x7F) as u8;
+        count += 1;
+        value >>= 7;
+        if value == 0 {
+            break;
+        }
+    }
+    for index in (0..count).rev() {
+        let mut byte = bytes[index];
+        if index > 0 {
+            byte |= 0x80;
+        }
+        out.push(byte);
+    }
+}
+
+fn push_chunk(out: &mut Vec<u8>, body: &[u8]) {
+    out.extend_from_slice(b"MTrk");
+    push_u32(out, body.len() as u32);
+    out.extend_from_slice(body);
+}
+
+/// Write a MIDI file: one part for the tempo and the time signature, then one
+/// part per track that has notes in it.
+pub fn write(smf: &Smf) -> Vec<u8> {
+    let ppq = if smf.ppq == 0 { 960 } else { smf.ppq };
+    let with_notes: Vec<&SmfTrack> = smf
+        .tracks
+        .iter()
+        .filter(|track| !track.notes.is_empty())
+        .collect();
+
+    let mut out = Vec::new();
+    out.extend_from_slice(b"MThd");
+    push_u32(&mut out, 6);
+    push_u16(&mut out, 1);
+    push_u16(&mut out, (with_notes.len() + 1) as u16);
+    push_u16(&mut out, ppq);
+
+    let mut conductor: Vec<u8> = Vec::new();
+    push_vlq(&mut conductor, 0);
+    conductor.extend_from_slice(&[0xFF, 0x03, 8]);
+    conductor.extend_from_slice(b"SpicyLab");
+    push_vlq(&mut conductor, 0);
+    let micros = (60_000_000.0 / smf.tempo.max(1.0)).round() as u32;
+    conductor.extend_from_slice(&[0xFF, 0x51, 0x03]);
+    conductor.push((micros >> 16) as u8);
+    conductor.push((micros >> 8) as u8);
+    conductor.push(micros as u8);
+    push_vlq(&mut conductor, 0);
+    conductor.extend_from_slice(&[0xFF, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08]);
+    push_vlq(&mut conductor, 0);
+    conductor.extend_from_slice(&[0xFF, 0x2F, 0x00]);
+    push_chunk(&mut out, &conductor);
+
+    for track in with_notes {
+        let mut body: Vec<u8> = Vec::new();
+        let name = if track.name.is_empty() {
+            "Part".to_string()
+        } else {
+            track.name.clone()
+        };
+        let name_bytes = name.as_bytes();
+        let cut = name_bytes.len().min(120);
+        push_vlq(&mut body, 0);
+        body.push(0xFF);
+        body.push(0x03);
+        body.push(cut as u8);
+        body.extend_from_slice(&name_bytes[..cut]);
+
+        // Every note is a note on and a note off. At the same tick the off is
+        // written first, so a repeated note is never left hanging.
+        let mut events: Vec<(u64, u8, [u8; 3])> = Vec::new();
+        for note in track.notes.iter() {
+            let start = note.start.max(0.0);
+            let on = (start * ppq as f64).round() as u64;
+            let off = ((start + note.length.max(0.01)) * ppq as f64).round() as u64;
+            let velocity = (note.velocity.clamp(0.0, 1.0) * 127.0).round().clamp(1.0, 127.0) as u8;
+            events.push((off.max(on + 1), 0, [0x80, note.pitch & 0x7F, 0x40]));
+            events.push((on, 1, [0x90, note.pitch & 0x7F, velocity]));
+        }
+        events.sort_by_key(|(tick, order, _)| (*tick, *order));
+        let mut last = 0u64;
+        for (tick, _, bytes) in events {
+            push_vlq(&mut body, tick.saturating_sub(last));
+            body.extend_from_slice(&bytes);
+            last = tick;
+        }
+        push_vlq(&mut body, 0);
+        body.extend_from_slice(&[0xFF, 0x2F, 0x00]);
+        push_chunk(&mut out, &body);
+    }
+    out
+}
