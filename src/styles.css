@@ -2622,6 +2622,8 @@ body.track-dragging {
   background: #1c1a18;
   border: 1px solid var(--line);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
 }
 .ctx-item {
   display: flex;
@@ -4453,4 +4455,15 @@ select,
   background: var(--bg);
   border: 1px solid var(--line);
   outline: none;
+}
+
+/* Which take of a clip is playing, when it has more than one. */
+.clip-take {
+  margin-left: 5px;
+  padding: 0 3px;
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: 8px;
+  color: var(--bone-dim);
+  border: 1px solid var(--line2);
 }

@@ -139,6 +139,10 @@ export type Clip = {
   /** "keep" holds the clip's length while the pitch moves; "length" lets it
    *  get shorter as the pitch goes up, the way a tape does. */
   pitch_mode?: PitchMode;
+  /** Every take of this part, oldest first. */
+  takes?: Take[];
+  /** Which take is heard, as an index into takes. */
+  active_take?: number;
 };
 
 /** What a clip's envelope does: rise, fall to the sustain level, hold, and
@@ -223,6 +227,12 @@ export type Section = {
 /** A named point in the arrangement. */
 export type Marker = {
   beat: number;
+  name: string;
+};
+
+/** One recorded attempt at the same part. */
+export type Take = {
+  media_id: string;
   name: string;
 };
 

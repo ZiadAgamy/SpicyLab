@@ -1174,6 +1174,11 @@ export default function Arrangement({
                       >
                         <div className="chead">
                           <span>{clip.name}</span>
+                          {clip.takes && clip.takes.length > 1 ? (
+                            <em className="clip-take">
+                              T{(clip.active_take ?? 0) + 1}/{clip.takes.length}
+                            </em>
+                          ) : null}
                           <span className="cpos num">{positionLabel(start, project.time_sig)}</span>
                         </div>
                         {midi ? (

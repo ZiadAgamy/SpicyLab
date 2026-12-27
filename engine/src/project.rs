@@ -361,6 +361,15 @@ fn default_pitch_mode() -> String {
     "keep".to_string()
 }
 
+/// One recorded attempt at the same part. A clip keeps them all and plays the
+/// one that is chosen, so the best of several can be picked without losing any.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Take {
+    pub media_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Clip {
     pub id: String,
@@ -394,6 +403,13 @@ pub struct Clip {
     /// The tempo the source was recorded at.
     #[serde(default)]
     pub source_tempo: f64,
+    /// Every take of this part, oldest first. Empty means the clip plays its
+    /// own media and there is only one version of it.
+    #[serde(default)]
+    pub takes: Vec<Take>,
+    /// Which take is heard, as an index into `takes`.
+    #[serde(default)]
+    pub active_take: usize,
     /// The level envelope the clip is played with, when it has one.
     #[serde(default)]
     pub env: Option<ClipEnv>,
@@ -404,6 +420,16 @@ pub struct Clip {
     /// clip get shorter as the pitch goes up, the way a tape does.
     #[serde(default = "default_pitch_mode")]
     pub pitch_mode: String,
+}
+
+impl Clip {
+    /// The media this clip plays: the chosen take when it has takes.
+    pub fn playing_media(&self) -> &str {
+        self.takes
+            .get(self.active_take)
+            .map(|take| take.media_id.as_str())
+            .unwrap_or(&self.media_id)
+    }
 }
 
 impl Default for Clip {
@@ -424,6 +450,8 @@ impl Default for Clip {
             mode: "stretch".to_string(),
             follow_tempo: false,
             source_tempo: 0.0,
+            takes: Vec::new(),
+            active_take: 0,
             env: None,
             pitch: 0.0,
             pitch_mode: "keep".to_string(),

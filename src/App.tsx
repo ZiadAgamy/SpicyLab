@@ -707,15 +707,38 @@ export default function App() {
           prev.tracks.find((t) => t.id === take.track_id) ??
           prev.tracks.find((t) => t.kind === "audio");
         if (!track) return prev;
+        const clipName = take.name.replace(/\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|aif|aiff)$/i, "");
+        // Recording over a part that is already there keeps both: the new pass
+        // becomes another take of the same clip instead of a clip on top of it.
+        const existing = prev.clips.find(
+          (item) =>
+            item.track_id === track.id &&
+            item.kind !== "midi" &&
+            Math.abs(item.start_beat - take.start_beat) < 1
+        );
+        if (existing) {
+          const takes = [...(existing.takes ?? []), { media_id: asset.id, name: clipName }];
+          return {
+            ...prev,
+            media: [...prev.media, asset],
+            clips: prev.clips.map((item) =>
+              item.id === existing.id
+                ? { ...item, takes, active_take: takes.length - 1 }
+                : item
+            ),
+          };
+        }
         const clip: Clip = {
           id: newId("clip"),
           track_id: track.id,
           media_id: asset.id,
-          name: take.name.replace(/\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|aif|aiff)$/i, ""),
+          name: clipName,
           start_beat: take.start_beat,
           source_offset_sec: 0,
           duration_sec: asset.duration_sec,
           gain: 1,
+          takes: [{ media_id: asset.id, name: clipName }],
+          active_take: 0,
         };
         const tracks = prev.tracks.some((t) => t.id === track.id)
           ? prev.tracks
@@ -1595,6 +1618,16 @@ export default function App() {
     }
   }, []);
 
+  /** Play another take of the same clip. */
+  const setClipTake = useCallback((clipId: string, index: number) => {
+    mutate((prev) => ({
+      ...prev,
+      clips: prev.clips.map((clip) =>
+        clip.id === clipId ? { ...clip, active_take: index } : clip
+      ),
+    }));
+  }, [mutate]);
+
   const openClipMenu = useCallback(
     (clipId: string, trackId: string, x: number, y: number) => {
       setSelectedClip(clipId);
@@ -1653,11 +1686,19 @@ export default function App() {
               }),
             disabled: !clip || clip.kind === "midi",
           },
+          ...(clip && clip.takes && clip.takes.length > 1
+            ? clip.takes.map((take, index) => ({
+                label: `${index === (clip.active_take ?? 0) ? "• " : ""}Take ${index + 1}${
+                  take.name ? ` · ${take.name}` : ""
+                }`,
+                onSelect: () => setClipTake(clipId, index),
+              }))
+            : []),
           { label: "Delete", onSelect: deleteClip, danger: true },
         ],
       });
     },
-    [copyClip, deleteClip, duplicateClip, setClipStretch, splitAtPlayhead, transport?.beats]
+    [copyClip, deleteClip, duplicateClip, setClipStretch, setClipTake, splitAtPlayhead, transport?.beats]
   );
 
   /** Right-click a track row: mute, solo, colour, order, delete. */

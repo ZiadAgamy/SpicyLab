@@ -1691,11 +1691,11 @@ impl EngineHandle {
             if (stretch - 1.0).abs() < 0.001 {
                 continue;
             }
-            let key = stretched_key(&clip.media_id, stretch);
+            let key = stretched_key(clip.playing_media(), stretch);
             if media.contains_key(&key) {
                 continue;
             }
-            if let Some(source) = media.get(&clip.media_id) {
+            if let Some(source) = media.get(clip.playing_media()) {
                 let stretched = stretch::wsola(source, stretch, self.status.sample_rate as f32);
                 media.insert(key, Arc::new(stretched));
             }
@@ -1739,16 +1739,16 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
                 // pitch rate; the resample mode reads the source faster or
                 // slower and the pitch goes with it.
                 let (media_id, rate) = if clip.mode == "resample" {
-                    (clip.media_id.clone(), 1.0 / dur)
+                    (clip.playing_media().to_string(), 1.0 / dur)
                 } else {
                     let stretch = clip_stretch_for(clip, project.tempo);
                     if (stretch - 1.0).abs() > 0.001 {
                         (
-                            stretched_key(&clip.media_id, stretch as f32),
+                            stretched_key(clip.playing_media(), stretch as f32),
                             pitch,
                         )
                     } else {
-                        (clip.media_id.clone(), pitch)
+                        (clip.playing_media().to_string(), pitch)
                     }
                 };
                 let length_beats = clip.duration_sec * dur * project.tempo / 60.0;
