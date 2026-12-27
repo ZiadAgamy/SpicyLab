@@ -547,7 +547,9 @@ body.track-dragging {
 }
 .trow .ms {
   display: flex;
+  align-items: center;
   gap: 4px;
+  height: 20px;
   flex: 0 0 auto;
   /* the row tools sit in this space on hover; reserving it keeps the name
      from shrinking every time the pointer crosses the row */
@@ -584,9 +586,9 @@ body.track-dragging {
   color: var(--txt2);
 }
 .trow .arm {
-  width: 16px;
-  height: 18px;
-  flex: 0 0 16px;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
   display: grid;
   place-items: center;
   border: 1px solid var(--line2);
@@ -977,14 +979,18 @@ body.track-dragging {
   width: 100%;
   height: 100%;
   min-height: 0;
+  /* A strip has a fixed width: its rows need the room. When there are more
+     strips than fit, the mixer scrolls sideways instead of squeezing them. */
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 .strip {
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 236px;
+  flex: 0 0 224px;
+  min-width: 224px;
+  max-width: 224px;
   display: flex;
   flex-direction: column;
-  padding: 14px 16px 12px;
+  padding: 14px 12px 12px;
   border-left: 1px solid var(--line2);
   transition: background-color 80ms ease-out;
 }
@@ -995,11 +1001,13 @@ body.track-dragging {
   background: #1c1b19;
 }
 .sname {
+  order: 1;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 16px;
-  margin-bottom: 7px;
+  flex: 0 0 16px;
+  margin-bottom: 8px;
 }
 .sname .dot {
   width: 6px;
@@ -1019,22 +1027,41 @@ body.track-dragging {
   text-overflow: ellipsis;
 }
 .sbody {
+  order: 2;
   display: flex;
   gap: 10px;
   flex: 0 0 84px;
   height: 84px;
 }
 .scale {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  position: relative;
   height: 100%;
   font-family: var(--mono);
   font-size: 7.5px;
+  line-height: 1;
   color: var(--scale-txt);
   text-align: right;
   padding-right: 1px;
   flex: 0 0 auto;
+  min-width: 17px;
+}
+/* Each number sits at the level the fader reaches at that level, with a tick
+   beside it so the two cannot drift apart. */
+.scale b {
+  position: absolute;
+  right: 6px;
+  transform: translateY(50%);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.scale b::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  bottom: 50%;
+  width: 3px;
+  height: 1px;
+  background: var(--line);
 }
 .fader {
   position: relative;
@@ -1109,8 +1136,8 @@ body.track-dragging {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 7px;
-  padding: 9px 0 2px;
+  gap: 4px;
+  padding: 6px 0 0;
 }
 .ctl {
   display: flex;
@@ -1186,24 +1213,54 @@ body.track-dragging {
   border-color: var(--bone-dim);
   color: #1a1918;
 }
-.sfoot {
+/* The strip is a fixed stack of rows: name, body, readout, footer. Every row
+   keeps its own height, so nothing moves when a value changes or the window
+   narrows, and every strip lines up with the next one. */
+.sread {
+  order: 3;
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  align-items: center;
-  gap: 4px;
-  margin-top: auto;
-  padding-top: 6px;
-  border-top: 1px solid var(--line2);
+  gap: 6px;
+  flex: 0 0 14px;
+  height: 14px;
+  min-width: 0;
+  padding: 0 1px;
+  overflow: hidden;
 }
-.sfoot .sdb {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--bone);
-}
-.sfoot .speak {
+.sread .sdb,
+.sread .speak {
   font-family: var(--mono);
   font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sread .sdb {
+  color: var(--bone);
+  flex: 0 1 auto;
+}
+.sread .speak {
   color: #6f6a62;
+  text-align: right;
+  flex: 0 1 auto;
+}
+.sfoot {
+  order: 4;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  flex: 0 0 17px;
+  height: 17px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line2);
+  min-width: 0;
+  overflow: hidden;
 }
 .mread {
   display: flex;
@@ -4214,4 +4271,20 @@ select,
 .scan-folder.missing {
   border-style: dashed;
   opacity: 0.65;
+}
+
+/* A narrow window: the strip gives back its side padding and the footer keeps
+   its buttons on one line rather than letting one slide under another. */
+@media (max-width: 1180px) {
+  .sfoot {
+    gap: 3px;
+  }
+  .sfoot .fxbtn {
+    padding: 1px 4px;
+    font-size: 9px;
+  }
+  .sread .sdb,
+  .sread .speak {
+    font-size: 8.5px;
+  }
 }

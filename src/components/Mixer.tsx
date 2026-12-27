@@ -98,8 +98,44 @@ function dbToFraction(db: number): number {
 }
 
 function peakLabel(db: number): string {
-  if (!Number.isFinite(db) || db <= -59.9) return "pk -";
+  if (!Number.isFinite(db) || db <= -59.9) return "pk -inf";
   return `pk ${db.toFixed(1)}`;
+}
+
+/** The fader travels in decibels, -60 at the bottom to +6 at the top, so every
+ * number on its scale sits where the fader actually is. */
+const FADER_MIN_DB = -60;
+const FADER_MAX_DB = 6;
+const FADER_SCALE = [6, 0, -6, -12, -24, -36, -48];
+
+function gainToFader(gain: number): number {
+  if (gain <= 0.000001) return 0;
+  const db = 20 * Math.log10(gain);
+  return Math.max(0, Math.min(1, (db - FADER_MIN_DB) / (FADER_MAX_DB - FADER_MIN_DB)));
+}
+
+function faderToGain(fraction: number): number {
+  const db = FADER_MIN_DB + Math.max(0, Math.min(1, fraction)) * (FADER_MAX_DB - FADER_MIN_DB);
+  return 10 ** (db / 20);
+}
+
+/** Where a scale number sits on the fader, from the bottom. */
+function scaleAt(db: number): string {
+  const fraction = (db - FADER_MIN_DB) / (FADER_MAX_DB - FADER_MIN_DB);
+  return `${Math.max(0, Math.min(1, fraction)) * 100}%`;
+}
+
+/** The numbers beside a fader, each one level with the fader's own travel. */
+function Scale() {
+  return (
+    <div className="scale">
+      {FADER_SCALE.map((db) => (
+        <b key={db} style={{ bottom: scaleAt(db) }}>
+          {db > 0 ? `+${db}` : db}
+        </b>
+      ))}
+    </div>
+  );
 }
 
 function panLabel(pan: number): string {
@@ -372,7 +408,7 @@ export default function Mixer({
           <div className="mixer">
             {project.tracks.map((track, index) => {
               const db = meters[track.id] ?? -60;
-              const gainFraction = Math.max(0, Math.min(1, track.gain / 2));
+              const gainFraction = gainToFader(track.gain);
               const cutoffFraction = Math.max(
                 0,
                 Math.min(
@@ -394,16 +430,10 @@ export default function Mixer({
                   </div>
 
                   <div className="sbody">
-                    <div className="scale">
-                      <b>+6</b>
-                      <b>0</b>
-                      <b>-12</b>
-                      <b>-24</b>
-                      <b>-48</b>
-                    </div>
+                    <Scale />
                     <Fader
                       value={gainFraction}
-                      onChange={(next) => onUpdateTrack(track.id, { gain: next * 2 })}
+                      onChange={(next) => onUpdateTrack(track.id, { gain: faderToGain(next) })}
                       title={`Volume ${gainToDb(track.gain)} dB`}
                     />
                     <Meter db={db} />
@@ -542,6 +572,8 @@ export default function Mixer({
                         ×
                       </button>
                     )}
+                  </div>
+                  <div className="sread">
                     <span className="sdb">{gainToDb(track.gain)} dB</span>
                     <span className="speak">{peakLabel(db)}</span>
                   </div>
@@ -555,16 +587,10 @@ export default function Mixer({
                 <span>Master</span>
               </div>
               <div className="sbody">
-                <div className="scale">
-                  <b>+6</b>
-                  <b>0</b>
-                  <b>-12</b>
-                  <b>-24</b>
-                  <b>-48</b>
-                </div>
+                <Scale />
                 <Fader
-                  value={Math.max(0, Math.min(1, project.master_gain / 2))}
-                  onChange={(next) => onMasterGain(next * 2)}
+                  value={gainToFader(project.master_gain)}
+                  onChange={(next) => onMasterGain(faderToGain(next))}
                   title={`Master volume ${gainToDb(project.master_gain)} dB`}
                 />
                 <div className="mmeters">
@@ -616,6 +642,8 @@ export default function Mixer({
                     ×
                   </button>
                 )}
+              </div>
+              <div className="sread">
                 <span className="sdb">{gainToDb(project.master_gain)} dB</span>
                 <span className="speak">2 ch</span>
               </div>
