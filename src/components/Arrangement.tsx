@@ -102,6 +102,19 @@ function fxParams(track: Track): AutoParam[] {
   return out;
 }
 
+/** Where a value sits in the lane: 0 at the bottom, 1 at the top. An effect
+ * knob has no fixed range, so its lane is scaled to the points it holds. */
+function laneFrac(param: AutoParam, value: number, points: AutomationPoint[]): number {
+  if (param.startsWith("fx:")) {
+    const values = points.map((point) => point.value);
+    const lo = Math.min(...values);
+    const hi = Math.max(...values);
+    if (hi - lo < 1e-6) return 0.5;
+    return (value - lo) / (hi - lo);
+  }
+  return Math.max(0, Math.min(1, value / 2));
+}
+
 function laneLabel(param: AutoParam): string {
   if (param.startsWith("fx:")) {
     const [, kind, knob] = param.split(":");
@@ -711,7 +724,15 @@ export default function Arrangement({
                               totalWidth > 0
                                 ? ((point.beat * pxPerBeat) / totalWidth) * 1000
                                 : 0;
-                            return `${x},${(1 - point.value / 2) * 100}`;
+                            return `${x},${
+                              (1 -
+                                laneFrac(
+                                  laneParam(track),
+                                  point.value,
+                                  lanePoints(track, laneParam(track))
+                                )) *
+                              100
+                            }`;
                           })
                           .join(" ")}
                       />
@@ -722,7 +743,15 @@ export default function Arrangement({
                         className="auto-point"
                         style={{
                           left: point.beat * pxPerBeat,
-                          top: `${(1 - point.value / 2) * 100}%`,
+                          top: `${
+                            (1 -
+                              laneFrac(
+                                laneParam(track),
+                                point.value,
+                                lanePoints(track, laneParam(track))
+                              )) *
+                            100
+                          }%`,
                         }}
                         onPointerDown={(event) => beginAutoDrag(event, track, index)}
                         onPointerMove={(event) => moveAutoDrag(event, track)}
@@ -758,7 +787,10 @@ export default function Arrangement({
                     </span>
                   </div>
                 )}
-                {project.clips
+                {/* A lane on show takes the row: the clips step aside so the
+                    curve is what he is reading there. */}
+                {!track.show_automation &&
+                  project.clips
                   .filter((clip) => clip.track_id === track.id)
                   .map((clip) => {
                     const live = drag && drag.id === clip.id ? drag : null;
