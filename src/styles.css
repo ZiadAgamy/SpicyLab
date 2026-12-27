@@ -795,7 +795,8 @@ body.track-dragging {
 .playhead {
   position: absolute;
   top: 0;
-  bottom: 0;
+  bottom: auto;
+  height: 100%;
   width: 2px;
   background: var(--red);
   opacity: 0.9;
@@ -4106,4 +4107,59 @@ select,
   background: #1b1917;
   color: #8d867a;
   opacity: 1;
+}
+
+.modal-shortcuts {
+  width: min(640px, 82vw);
+}
+
+.sc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sc-group + .sc-group {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line2);
+}
+
+.sc-title {
+  font-family: var(--cond);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim, #8b857c);
+}
+
+.sc-row {
+  display: grid;
+  grid-template-columns: 196px 1fr;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.sc-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sc-key {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--bone);
+  background: #1b1a18;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.sc-what {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--bone);
 }

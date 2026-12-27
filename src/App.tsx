@@ -32,6 +32,7 @@ import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
 import Toolbar from "./components/Toolbar";
 import About from "./components/About";
+import Shortcuts from "./components/Shortcuts";
 import Settings from "./components/Settings";
 import FxRack from "./components/FxRack";
 import PluginPanel from "./components/PluginPanel";
@@ -205,6 +206,7 @@ export default function App() {
   // snapshot of what was in use is kept to put back on Cancel; Apply keeps it.
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [optionsCategory, setOptionsCategory] = useState<OptionsCategory>("menubar");
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const optionsSnapshot = useRef<{ style: MenuBarStyle; position: MenuBarPosition; zoom: number } | null>(null);
   const openOptions = useCallback(
     (category: OptionsCategory) => {
@@ -2234,7 +2236,11 @@ export default function App() {
     {
       label: "Help",
       items: [
-        { label: "Keyboard shortcuts", disabled: true, hint: "Not built yet: the shortcuts sheet" },
+        {
+          label: "Keyboard shortcuts",
+          onSelect: () => setShortcutsOpen(true),
+          hint: "Every key SpicyLab listens for",
+        },
         { label: "About SpicyLab", onSelect: () => setAboutOpen(true) },
       ],
     },
@@ -2323,6 +2329,7 @@ export default function App() {
         />
       )}
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       {updateOffer && (
         <UpdateNotice

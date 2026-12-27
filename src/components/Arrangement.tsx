@@ -173,6 +173,36 @@ export default function Arrangement({
   // the loop is actually running, so a remembered region does not look active.
   const loopMark = loopDrag ?? (loop.on ? { start: loop.start, end: loop.end } : null);
   const lanesRef = useRef<HTMLDivElement | null>(null);
+  // The lanes box stretches to the bottom of the scroll area, which runs on
+  // behind the dock, so the playhead measures the track rows themselves and
+  // stops at the last one instead of drawing over the mixer.
+  const [playheadHeight, setPlayheadHeight] = useState(0);
+
+  useEffect(() => {
+    const el = lanesRef.current;
+    if (!el) return;
+    const measure = () => {
+      let total = 0;
+      el.querySelectorAll<HTMLElement>(".lane").forEach((lane) => {
+        total += lane.getBoundingClientRect().height;
+      });
+      // The dock sits over the bottom of the lanes box, so the line stops where
+      // the dock begins rather than at the end of a row nobody can see.
+      const dock = document.querySelector<HTMLElement>(".dock");
+      if (dock) {
+        const room = dock.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        if (room > 0) total = Math.min(total, room);
+      }
+      setPlayheadHeight(Math.max(0, total));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    const dock = document.querySelector<HTMLElement>(".dock");
+    if (dock) observer.observe(dock);
+    return () => observer.disconnect();
+  }, [project?.tracks.length]);
+
   const dragRef = useRef<Drag | null>(null);
   const [drag, setDrag] = useState<{
     id: string;
@@ -815,7 +845,10 @@ export default function Arrangement({
                   ))}
                 </Fragment>
               ))}
-              <div className="playhead" style={{ left: playheadX }}>
+              <div
+                className="playhead"
+                style={{ left: playheadX, height: playheadHeight || undefined }}
+              >
                 <i />
               </div>
             </div>
