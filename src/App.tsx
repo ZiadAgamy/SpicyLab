@@ -89,6 +89,25 @@ function makeTrack(kind: TrackKind, index: number): Track {
   };
 }
 
+/** What the last run left the bottom panel in: which tab, and whether it was shut. */
+function readDockState(): { open: boolean; tab: DockTab } {
+  try {
+    const raw = localStorage.getItem("spicylab.dock");
+    if (raw) {
+      const saved = JSON.parse(raw) as { open?: unknown; tab?: unknown };
+      const tab =
+        saved.tab === "mixer" || saved.tab === "keys" || saved.tab === "piano" || saved.tab === "browser"
+          ? (saved.tab as DockTab)
+          : "mixer";
+      // A panel he shut stays shut; anything else opens it.
+      return { open: saved.open !== false, tab };
+    }
+  } catch {
+    // unreadable or missing: fall through to the default
+  }
+  return { open: true, tab: "mixer" };
+}
+
 export default function App() {
   const [status, setStatus] = useState<EngineStatus | null>(null);
   const [project, setProject] = useState<Project | null>(null);
@@ -189,9 +208,18 @@ export default function App() {
   const [libraryVersion, setLibraryVersion] = useState(0);
   /** The sample the clip editor is working on, when one was clicked. */
   const [browserPick, setBrowserPick] = useState<api.SampleEntry | null>(null);
-  const [dockTab, setDockTab] = useState<DockTab>("mixer");
-  // The bottom panel slides away and comes back on the tab it was left on.
-  const [dockOpen, setDockOpen] = useState(true);
+  // The bottom panel slides away and comes back on the tab it was left on, and
+  // both of those survive a restart the way the menu-bar shape does.
+  const dockSaved = readDockState();
+  const [dockTab, setDockTab] = useState<DockTab>(dockSaved.tab);
+  const [dockOpen, setDockOpen] = useState(dockSaved.open);
+  useEffect(() => {
+    try {
+      localStorage.setItem("spicylab.dock", JSON.stringify({ open: dockOpen, tab: dockTab }));
+    } catch {
+      // a webview without storage keeps the choice for this session only
+    }
+  }, [dockOpen, dockTab]);
   const openDock = (tab: DockTab) => {
     setDockTab(tab);
     setDockOpen(true);
