@@ -6,6 +6,7 @@ on:
       - "v*"
 
   workflow_dispatch:
+
 permissions:
   contents: write
 
@@ -38,32 +39,235 @@ jobs:
             --generate-notes \
             --verify-tag
 
-  linux:
+  # ---------------------------------------------------------------------------
+  # Stage 1: build the program itself, one runner per system.
+  # ---------------------------------------------------------------------------
+  build-windows-app:
+    name: build windows app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: spicylab-windows
+      - name: install
+        run: npm ci
+      - name: frontend
+        run: npm run build
+      - name: compile
+        run: cargo build --release -p spicylab-app
+      - name: keep the build for the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-windows
+          path: |
+            target/release/spicylab-app.exe
+            dist
+          if-no-files-found: error
+
+  build-macos-app:
+    name: build macos app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: spicylab-macos
+      - name: install
+        run: npm ci
+      - name: frontend
+        run: npm run build
+      - name: compile
+        run: cargo build --release -p spicylab-app
+      - name: keep the build for the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-macos
+          path: |
+            target/release/spicylab-app
+            dist
+          if-no-files-found: error
+
+  build-linux-app:
     name: build linux app
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-
-      - name: system deps
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: spicylab-linux
+      - name: build libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev libasound2-dev pkg-config build-essential
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            patchelf libasound2-dev libssl-dev libayatana-appindicator3-dev
+      - name: install
+        run: npm ci
+      - name: frontend
+        run: npm run build
+      - name: compile
+        run: cargo build --release -p spicylab-app
+      - name: keep the build for the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-linux
+          path: |
+            target/release/spicylab-app
+            dist
+          if-no-files-found: error
 
+  # ---------------------------------------------------------------------------
+  # Stage 2: wrap what stage 1 built into the installers.
+  # ---------------------------------------------------------------------------
+  package-windows:
+    name: package windows installer
+    needs: build-windows-app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: build frontend
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: spicylab-windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-windows
+          path: .
+      - name: install
+        run: npm ci
+      - name: build the installer from the compiled app
+        run: npx tauri build --bundles nsis
+      - name: attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          npm ci
-          npm run build
+          set -e
+          mkdir -p release-assets
+          find target/release/bundle -name "*.exe" -exec cp {} release-assets/ \;
+          ls -l release-assets
+          gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
 
-      - name: build app
+  package-macos:
+    name: package macos dmg
+    needs: build-macos-app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: spicylab-macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-macos
+          path: .
+      - name: install
+        run: npm ci
+      - name: build the dmg from the compiled app
+        run: npx tauri build --bundles dmg
+      - name: attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p release-assets
+          find target/release/bundle -name "*.dmg" -exec cp {} release-assets/ \;
+          ls -l release-assets
+          gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+
+  package-linux:
+    name: package linux installers
+    needs: build-linux-app
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: spicylab-linux
+      - name: build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            patchelf libasound2-dev libssl-dev libayatana-appindicator3-dev \
+            libfuse2 file desktop-file-utils
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-linux
+          path: .
+      - name: install
+        run: npm ci
+      - name: build the deb and the AppImage from the compiled app
+        run: npx tauri build --bundles deb,appimage
+      - name: attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p release-assets
+          find target/release/bundle -type f \( -name "*.deb" -o -name "*.AppImage" \) -exec cp {} release-assets/ \;
+          ls -l release-assets
+          gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+
+  # ---------------------------------------------------------------------------
+  # The self-update path: the plain linux binary the app's version.json points
+  # at. Untouched on purpose.
+  # ---------------------------------------------------------------------------
+  linux:
+    name: build linux app (self-update binary)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: tag must match the app version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app="$(sed -n 's/.*APP_VERSION = "\(.*\)".*/\1/p' src/lib/version.ts)"
+          echo "tag=$tag app=$app"
+          if [ -z "$app" ] || [ "$tag" != "$app" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match APP_VERSION ($app) in src/lib/version.ts"
+            exit 1
+          fi
+
+      - name: rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            patchelf libasound2-dev libssl-dev
+
+      - name: build
         run: cargo build --release -p spicylab-app
 
       - name: package
@@ -77,59 +281,3 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" release-assets/*.tar.gz --clobber
-
-  installers:
-    name: installers (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux
-            os: ubuntu-24.04
-            bundles: deb,appimage
-          - name: windows
-            os: windows-latest
-            bundles: nsis
-          - name: macos
-            os: macos-latest
-            bundles: dmg
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: linux build libraries
-        if: matrix.os == 'ubuntu-24.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
-            patchelf libasound2-dev libssl-dev libayatana-appindicator3-dev \
-            libfuse2 file desktop-file-utils
-
-      - name: install
-        run: npm ci
-
-      - name: frontend
-        run: npm run build
-
-      - name: bundle
-        run: npx tauri build --bundles ${{ matrix.bundles }}
-
-      - name: attach the installers to the release
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          mkdir -p release-assets
-          find target/release/bundle -type f \( -name "*.deb" -o -name "*.AppImage" -o -name "*.exe" -o -name "*.dmg" \) -exec cp {} release-assets/ \;
-          ls -l release-assets
-          gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
