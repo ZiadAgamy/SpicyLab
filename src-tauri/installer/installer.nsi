@@ -335,7 +335,8 @@ Function ComponentsPageShow
   ${EndIf}
   ${NSD_CreateLabel} 0 0 100% 54u "SpicyLab installs:$\r$\n    the application and its audio engine$\r$\n    factory instruments, loops and the default project$\r$\n    the .spicy project file association$\r$\n    Start Menu entry (and a Desktop shortcut if you tick it below)"
   Pop $0
-  ${DriveSpace} "$INSTDIR" "/D=F /S=M" $1
+  ${GetRoot} "$INSTDIR" $3
+  ${DriveSpace} "$3" "/D=F /S=M" $1
   IntOp $2 {{estimated_size}} / 1024
   ${NSD_CreateLabel} 0 58u 100% 26u "Space required: $2 MB$\r$\nSpace available on this drive: $1 MB"
   Pop $0
