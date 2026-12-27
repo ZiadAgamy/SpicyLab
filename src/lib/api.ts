@@ -124,6 +124,18 @@ export type VstParam = {
 
 /** Every VST3 plugin in ~/.vst3 and /usr/lib/vst3. */
 export const vstScan = () => invoke<VstInfo[]>("vst_scan");
+
+/** One folder the scan looked in, and how many plugins it found there. */
+export type ScanFolder = { path: string; exists: boolean; found: number };
+
+/** What a scan found, and every folder it looked in. */
+export type ScanReport = { folders: ScanFolder[]; plugins: VstInfo[] };
+
+/** Scan the platform folders, the installer's folder and any the user added. */
+export const vstScanReport = () => invoke<ScanReport>("vst_scan_report");
+
+/** Pick one more folder to scan, keep it, and rescan. */
+export const vstAddFolder = () => invoke<ScanReport>("vst_add_folder");
 /** Load a plugin onto a channel ("master" or a track id). */
 export const vstAdd = (channel: string, path: string) =>
   invoke<VstParam[]>("vst_add", { channel, path });

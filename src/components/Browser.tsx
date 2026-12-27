@@ -95,12 +95,29 @@ export default function Browser({
   const ghostRef = useRef<HTMLDivElement | null>(null);
   const hoverRef = useRef<HTMLElement | null>(null);
 
+  const [report, setReport] = useState<api.ScanReport | null>(null);
+
+  const takeReport = (next: api.ScanReport) => {
+    setReport(next);
+    setPlugins(next.plugins);
+  };
+
   const scan = () => {
     setBusy(true);
     setError(null);
     api
-      .vstScan()
-      .then((list) => setPlugins(list))
+      .vstScanReport()
+      .then(takeReport)
+      .catch((reason) => setError(String(reason)))
+      .finally(() => setBusy(false));
+  };
+
+  const addFolder = () => {
+    setBusy(true);
+    setError(null);
+    api
+      .vstAddFolder()
+      .then(takeReport)
       .catch((reason) => setError(String(reason)))
       .finally(() => setBusy(false));
   };
@@ -287,6 +304,29 @@ export default function Browser({
           <span className="browser-dest">Drag onto a track, or adds to {destination}</span>
         </div>
 
+        {report && (
+          <div className="browser-scan">
+            <span className="browser-dest">
+              {report.plugins.length} VST3 plugin{report.plugins.length === 1 ? "" : "s"} in{" "}
+              {report.folders.filter((folder) => folder.exists).length} folder
+              {report.folders.filter((folder) => folder.exists).length === 1 ? "" : "s"}
+            </span>
+            {report.folders.map((folder) => (
+              <span
+                className={`scan-folder${folder.exists ? "" : " missing"}`}
+                key={folder.path}
+                title={folder.exists ? `${folder.found} found in ${folder.path}` : `${folder.path} is not on this machine`}
+              >
+                {folder.path}
+                <b>{folder.exists ? folder.found : "not there"}</b>
+              </span>
+            ))}
+            <button className="tiny" onClick={addFolder} disabled={busy} title="Scan one more folder">
+              Add folder
+            </button>
+          </div>
+        )}
+
         <div className="browser-samples">
           <span className="browser-title">Instruments</span>
           <span className="browser-dest">
@@ -442,7 +482,8 @@ export default function Browser({
 
         {plugins !== null && plugins.length === 0 && (
           <p className="browser-note">
-            No VST3 plugins found. SpicyLab looks in <b>~/.vst3</b> and <b>/usr/lib/vst3</b>.
+            No VST3 plugins in the folders above. Add the folder yours live in, or install one and
+            rescan.
           </p>
         )}
 

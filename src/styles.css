@@ -4162,3 +4162,35 @@ select,
   line-height: 1.45;
   color: var(--bone);
 }
+
+.browser-scan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line2);
+}
+
+.scan-folder {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim, #8b857c);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 1px 5px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-folder b {
+  color: var(--bone);
+  margin-left: 6px;
+}
+
+.scan-folder.missing {
+  border-style: dashed;
+  opacity: 0.65;
+}

@@ -25,14 +25,78 @@ impl AppState {
 }
 
 /// Where the audio choice is kept, so it survives a restart.
+/// Where SpicyLab keeps its own settings. On Windows this is the folder the
+/// installer writes to, so installer.json and the app's settings meet.
+fn config_dir() -> std::path::PathBuf {
+    if let Ok(base) = std::env::var("XDG_CONFIG_HOME") {
+        if !base.is_empty() {
+            return std::path::PathBuf::from(base).join("spicylab");
+        }
+    }
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        if !appdata.is_empty() {
+            return std::path::PathBuf::from(appdata).join("SpicyLab");
+        }
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    std::path::PathBuf::from(home).join(".config").join("spicylab")
+}
+
 fn audio_settings_path() -> std::path::PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-            std::path::PathBuf::from(home).join(".config")
-        });
-    base.join("spicylab").join("audio.json")
+    config_dir().join("audio.json")
+}
+
+fn plugin_folders_path() -> std::path::PathBuf {
+    config_dir().join("plugin-folders.json")
+}
+
+/// The VST3 folder the installer was pointed at, if this machine was installed
+/// with it. Written by the installer's own page.
+fn installer_vst_folder() -> Option<String> {
+    let text = std::fs::read_to_string(config_dir().join("installer.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    value
+        .get("vstFolder")
+        .and_then(|item| item.as_str())
+        .map(|item| item.to_string())
+        .filter(|item| !item.trim().is_empty())
+}
+
+/// Folders the user added to the scan.
+fn read_saved_plugin_folders() -> Vec<String> {
+    let text = std::fs::read_to_string(plugin_folders_path()).unwrap_or_default();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    value
+        .get("folders")
+        .and_then(|item| item.as_array())
+        .map(|list| {
+            list.iter()
+                .filter_map(|item| item.as_str())
+                .map(|item| item.to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_saved_plugin_folders(folders: &[String]) -> Result<(), String> {
+    let path = plugin_folders_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|error| format!("{dir:?}: {error}"))?;
+    }
+    let value = serde_json::json!({ "folders": folders });
+    std::fs::write(&path, value.to_string()).map_err(|error| format!("{path:?}: {error}"))
+}
+
+/// Every folder the scan should look in: the ones the user added, plus the
+/// installer's choice.
+fn scan_folders() -> Vec<String> {
+    let mut out = read_saved_plugin_folders();
+    if let Some(dir) = installer_vst_folder() {
+        if !out.iter().any(|item| item == &dir) {
+            out.push(dir);
+        }
+    }
+    out
 }
 
 /// The device and buffer the user last chose: (device, buffer frames).
@@ -232,6 +296,27 @@ fn cancel_count_in(state: State<'_, AppState>) -> Result<(), String> {
 #[tauri::command]
 fn record_stop(state: State<'_, AppState>) -> Result<RecordedTake, String> {
     state.engine()?.record_stop()
+}
+
+#[tauri::command]
+fn vst_scan_report() -> Result<spicylab_engine::vst::ScanReport, String> {
+    Ok(spicylab_engine::vst::scan_report(&scan_folders()))
+}
+
+#[tauri::command]
+async fn vst_add_folder() -> Result<spicylab_engine::vst::ScanReport, String> {
+    let picked = rfd::FileDialog::new()
+        .set_title("Choose a folder of VST3 plugins")
+        .pick_folder();
+    if let Some(dir) = picked {
+        let text = dir.to_string_lossy().to_string();
+        let mut saved = read_saved_plugin_folders();
+        if !saved.iter().any(|item| item == &text) {
+            saved.push(text);
+            save_saved_plugin_folders(&saved)?;
+        }
+    }
+    Ok(spicylab_engine::vst::scan_report(&scan_folders()))
 }
 
 #[tauri::command]
@@ -1095,6 +1180,8 @@ fn main() {
             export_stems,
             mixer_state,
             vst_scan,
+            vst_scan_report,
+            vst_add_folder,
             vst_add,
             vst_remove,
             vst_info,

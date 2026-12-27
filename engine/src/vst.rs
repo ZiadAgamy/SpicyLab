@@ -47,16 +47,81 @@ fn info_from(info: PluginInfo) -> VstInfo {
     }
 }
 
+/// One folder the scanner looked in, and how many plugins it found there.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScanFolder {
+    pub path: String,
+    pub exists: bool,
+    pub found: usize,
+}
+
+/// What a scan found, and where it looked. The folders are reported even when
+/// they are missing, so the app can say which one it could not read.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScanReport {
+    pub folders: Vec<ScanFolder>,
+    pub plugins: Vec<VstInfo>,
+}
+
+/// The folders this platform keeps VST3 plugins in.
+pub fn default_folders() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if cfg!(target_os = "windows") {
+        if let Ok(program_files) = std::env::var("ProgramFiles") {
+            out.push(format!("{program_files}\\Common Files\\VST3"));
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            out.push(format!("{local}\\Programs\\Common\\VST3"));
+        }
+    } else if cfg!(target_os = "macos") {
+        out.push("/Library/Audio/Plug-Ins/VST3".to_string());
+        if let Ok(home) = std::env::var("HOME") {
+            out.push(format!("{home}/Library/Audio/Plug-Ins/VST3"));
+        }
+    } else {
+        if let Ok(home) = std::env::var("HOME") {
+            out.push(format!("{home}/.vst3"));
+        }
+        out.push("/usr/lib/vst3".to_string());
+        out.push("/usr/local/lib/vst3".to_string());
+    }
+    out
+}
+
+/// Scan the platform folders plus any the user added, and report both.
+pub fn scan_report(extra: &[String]) -> ScanReport {
+    let mut paths: Vec<String> = Vec::new();
+    for item in default_folders().into_iter().chain(extra.iter().cloned()) {
+        let trimmed = item.trim().to_string();
+        if !trimmed.is_empty() && !paths.contains(&trimmed) {
+            paths.push(trimmed);
+        }
+    }
+    let mut folders: Vec<ScanFolder> = Vec::new();
+    let mut plugins: Vec<VstInfo> = Vec::new();
+    for path in paths {
+        let exists = std::path::Path::new(&path).is_dir();
+        let mut found = 0;
+        if exists {
+            if let Ok(list) = vst3_host::simple::discover_plugins_in(&path) {
+                for info in list {
+                    let item = info_from(info);
+                    if !plugins.iter().any(|have| have.uid == item.uid) {
+                        plugins.push(item);
+                        found += 1;
+                    }
+                }
+            }
+        }
+        folders.push(ScanFolder { path, exists, found });
+    }
+    plugins.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    ScanReport { folders, plugins }
+}
+
 /// Every VST3 plugin in the standard folders (`~/.vst3` and `/usr/lib/vst3`).
 pub fn scan() -> Vec<VstInfo> {
-    match vst3_host::simple::discover_plugins() {
-        Ok(list) => {
-            let mut out: Vec<VstInfo> = list.into_iter().map(info_from).collect();
-            out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-            out
-        }
-        Err(_) => Vec::new(),
-    }
+    scan_report(&[]).plugins
 }
 
 pub fn to_hex(bytes: &[u8]) -> String {
