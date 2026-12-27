@@ -25,8 +25,12 @@ type Drag = {
   mode: "move" | "trim-start" | "trim-end";
   startX: number;
   start: number;
+  /** Where the dragged clip started, before any snapping. */
+  originStart: number;
   offset: number;
   duration: number;
+  /** The rest of a multi-selection, dragged along with the clip. */
+  group?: { id: string; start: number }[];
 };
 
 type Props = {
@@ -35,8 +39,11 @@ type Props = {
   pxPerBeat: number;
   snap: SnapMode;
   selectedClip: string | null;
+  selectedClips: string[];
   selectedTrack: string | null;
-  onSelectClip: (id: string | null) => void;
+  onSelectClip: (id: string | null, additive?: boolean) => void;
+  /** Take a whole set of clips, from a rubber band. */
+  onSelectClips: (ids: string[]) => void;
   onSelectTrack: (id: string) => void;
   onSeek: (beats: number) => void;
   /** The loop region, and whether it is running. */
@@ -142,9 +149,10 @@ export default function Arrangement({
   transport,
   pxPerBeat,
   snap,
-  selectedClip,
+  selectedClips,
   selectedTrack,
   onSelectClip,
+  onSelectClips,
   onSelectTrack,
   onSeek,
   loop,
@@ -169,8 +177,16 @@ export default function Arrangement({
   const [drag, setDrag] = useState<{
     id: string;
     start: number;
+    originStart: number;
     offset: number;
     duration: number;
+    group?: { id: string; start: number }[];
+  } | null>(null);
+  const [band, setBand] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
   } | null>(null);
   const [laneHeight, setLaneHeight] = useState(67);
   const [viewWidth, setViewWidth] = useState(0);
@@ -331,8 +347,10 @@ export default function Arrangement({
         setDrag({
           id: state.id,
           start: Math.max(0, snapBeat(state.start + deltaBeats, snap, project.time_sig)),
+          originStart: state.originStart,
           offset: state.offset,
           duration: state.duration,
+          group: state.group,
         });
       } else if (state.mode === "trim-start") {
         const maxStart = state.start + state.duration / secPerBeat - 0.25;
@@ -341,12 +359,19 @@ export default function Arrangement({
         setDrag({
           id: state.id,
           start,
+          originStart: state.originStart,
           offset: Math.max(0, state.offset + shift),
           duration: Math.max(0.05, state.duration - shift),
         });
       } else {
         const duration = Math.max(0.05, state.duration + deltaBeats * secPerBeat);
-        setDrag({ id: state.id, start: state.start, offset: state.offset, duration });
+        setDrag({
+          id: state.id,
+          start: state.start,
+          originStart: state.originStart,
+          offset: state.offset,
+          duration,
+        });
       }
     },
     [pxPerBeat, snap, secPerBeat]
@@ -375,24 +400,38 @@ export default function Arrangement({
 
   const beginDrag = (event: React.PointerEvent, clip: Clip, track: Track) => {
     event.stopPropagation();
-    onSelectClip(clip.id);
+    const additive = event.shiftKey;
+    onSelectClip(clip.id, additive);
     onSelectTrack(track.id);
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const x = event.clientX - rect.left;
     const mode: Drag["mode"] = x < 8 ? "trim-start" : x > rect.width - 8 ? "trim-end" : "move";
+    // A clip that is already part of a multi-selection takes the whole
+    // selection with it; shift-click is just adding to the selection.
+    const group =
+      !additive && mode === "move" && selectedClips.length > 1 && selectedClips.includes(clip.id)
+        ? selectedClips
+            .map((id) => project.clips.find((item) => item.id === id))
+            .filter((item): item is Clip => Boolean(item))
+            .map((item) => ({ id: item.id, start: item.start_beat }))
+        : undefined;
     dragRef.current = {
       id: clip.id,
       mode,
       startX: event.clientX,
       start: clip.start_beat,
+      originStart: clip.start_beat,
       offset: clip.source_offset_sec,
       duration: clip.duration_sec,
+      group,
     };
     setDrag({
       id: clip.id,
       start: clip.start_beat,
+      originStart: clip.start_beat,
       offset: clip.source_offset_sec,
       duration: clip.duration_sec,
+      group,
     });
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
@@ -557,7 +596,54 @@ export default function Arrangement({
                   onSelectTrack(track.id);
                   // In automation mode the lane edits points, not the playhead.
                   if (track.show_automation) return;
-                  onSeek(snapBeat(beatAt(event.clientX), snap, project.time_sig));
+                  if (event.button !== 0) return;
+                  const startX = event.clientX;
+                  const startY = event.clientY;
+                  let moved = false;
+                  const move = (moveEvent: PointerEvent) => {
+                    if (
+                      !moved &&
+                      Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 5
+                    ) {
+                      return;
+                    }
+                    moved = true;
+                    setBand({
+                      x1: startX,
+                      y1: startY,
+                      x2: moveEvent.clientX,
+                      y2: moveEvent.clientY,
+                    });
+                  };
+                  const up = (upEvent: PointerEvent) => {
+                    window.removeEventListener("pointermove", move);
+                    window.removeEventListener("pointerup", up);
+                    setBand(null);
+                    if (!moved) {
+                      onSeek(snapBeat(beatAt(upEvent.clientX), snap, project.time_sig));
+                      return;
+                    }
+                    const left = Math.min(startX, upEvent.clientX);
+                    const right = Math.max(startX, upEvent.clientX);
+                    const top = Math.min(startY, upEvent.clientY);
+                    const bottom = Math.max(startY, upEvent.clientY);
+                    const hits: string[] = [];
+                    document.querySelectorAll<HTMLElement>(".clip[data-clip]").forEach((el) => {
+                      const box = el.getBoundingClientRect();
+                      if (
+                        box.right >= left &&
+                        box.left <= right &&
+                        box.bottom >= top &&
+                        box.top <= bottom
+                      ) {
+                        const id = el.dataset.clip;
+                        if (id) hits.push(id);
+                      }
+                    });
+                    if (hits.length > 0) onSelectClips(hits);
+                  };
+                  window.addEventListener("pointermove", move);
+                  window.addEventListener("pointerup", up);
                 }}
                 onDoubleClick={(event) => {
                   if (track.kind !== "instrument") return;
@@ -642,7 +728,12 @@ export default function Arrangement({
                   .filter((clip) => clip.track_id === track.id)
                   .map((clip) => {
                     const live = drag && drag.id === clip.id ? drag : null;
-                    const start = live ? live.start : clip.start_beat;
+                    const carried = drag?.group?.find((item) => item.id === clip.id);
+                    const start = live
+                      ? live.start
+                      : carried && drag
+                        ? Math.max(0, carried.start + (drag.start - drag.originStart))
+                        : clip.start_beat;
                     const offset = live ? live.offset : clip.source_offset_sec;
                     const duration = live ? live.duration : clip.duration_sec;
                     const midi = isMidiClip(clip);
@@ -656,7 +747,8 @@ export default function Arrangement({
                     return (
                       <div
                         key={clip.id}
-                        className={`clip${selectedClip === clip.id ? " selected" : ""}${
+                        data-clip={clip.id}
+                        className={`clip${selectedClips.includes(clip.id) ? " selected" : ""}${
                           asset?.missing ? " missing" : asset?.changed ? " changed" : ""
                         }`}
                         style={{ left: start * pxPerBeat, width, height: clipHeight }}
@@ -729,6 +821,22 @@ export default function Arrangement({
             </div>
           </div>
         </div>
+        {band && (
+          <div
+            className="arr-band"
+            style={{
+              position: "fixed",
+              left: Math.min(band.x1, band.x2),
+              top: Math.min(band.y1, band.y2),
+              width: Math.abs(band.x2 - band.x1),
+              height: Math.abs(band.y2 - band.y1),
+              border: "1px solid var(--red)",
+              background: "rgba(217, 56, 47, 0.10)",
+              pointerEvents: "none",
+              zIndex: 40,
+            }}
+          />
+        )}
       </div>
     </section>
   );

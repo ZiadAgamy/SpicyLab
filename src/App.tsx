@@ -160,7 +160,25 @@ export default function App() {
     setLoopOn(true);
     void api.setLoop(true, start, end).catch(() => undefined);
   }, []);
-  const [selectedClip, setSelectedClip] = useState<string | null>(null);
+  // Selection is a list. The last clip picked is the primary one the editors
+  // and the piano roll follow; every clip in the list moves, quantizes and
+  // deletes together.
+  const [selectedClips, setSelectedClips] = useState<string[]>([]);
+  const selectedClip = selectedClips.length ? selectedClips[selectedClips.length - 1] : null;
+  const setSelectedClip = useCallback((id: string | null) => {
+    setSelectedClips(id === null ? [] : [id]);
+  }, []);
+  /** Shift-click adds a clip to the selection, or takes it out again. */
+  const selectClip = useCallback((id: string | null, additive: boolean) => {
+    if (id === null) {
+      setSelectedClips([]);
+      return;
+    }
+    setSelectedClips((prev) => {
+      if (!additive) return [id];
+      return prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+    });
+  }, []);
   // Bumped when the setup wizard closes, so the browser re-reads which devices
   // and plugins the library step left ticked.
   const [libraryVersion, setLibraryVersion] = useState(0);
@@ -1014,16 +1032,30 @@ export default function App() {
     [mutate]
   );
 
+  /** Drag a clip: when it is part of a multi-selection the whole selection
+   *  travels with it, keeping the spacing between the clips. */
   const moveClip = useCallback(
     (id: string, startBeat: number) => {
-      mutate((p) => ({
-        ...p,
-        clips: p.clips.map((c) =>
-          c.id === id ? { ...c, start_beat: Math.max(0, startBeat) } : c
-        ),
-      }));
+      mutate((p) => {
+        const moving = p.clips.find((c) => c.id === id);
+        if (!moving) return p;
+        const group =
+          selectedClips.length > 1 && selectedClips.includes(id) ? selectedClips : [id];
+        const ids = new Set(group);
+        let delta = startBeat - moving.start_beat;
+        const lowest = Math.min(
+          ...p.clips.filter((c) => ids.has(c.id)).map((c) => c.start_beat)
+        );
+        if (lowest + delta < 0) delta = -lowest;
+        return {
+          ...p,
+          clips: p.clips.map((c) =>
+            ids.has(c.id) ? { ...c, start_beat: c.start_beat + delta } : c
+          ),
+        };
+      });
     },
-    [mutate]
+    [mutate, selectedClips]
   );
 
   const trimClip = useCallback(
@@ -1049,53 +1081,58 @@ export default function App() {
   );
 
   const deleteClip = useCallback(() => {
-    if (!selectedClip) return;
-    mutate((p) => ({ ...p, clips: p.clips.filter((c) => c.id !== selectedClip) }));
-    setSelectedClip(null);
-  }, [mutate, selectedClip]);
+    if (selectedClips.length === 0) return;
+    const doomed = new Set(selectedClips);
+    mutate((p) => ({ ...p, clips: p.clips.filter((c) => !doomed.has(c.id)) }));
+    setSelectedClips([]);
+  }, [mutate, selectedClips]);
 
   /** Pull the selected clip's start onto the grid. A MIDI clip keeps its
    *  length; its notes are quantized in the piano roll. */
   const quantizeClip = useCallback(() => {
-    if (!selectedClip) return;
+    if (selectedClips.length === 0) return;
+    const chosen = new Set(selectedClips);
     const mode: SnapMode = snap === "off" ? grid : snap;
     let moved = 0;
     mutate((p) => ({
       ...p,
       clips: p.clips.map((c) => {
-        if (c.id !== selectedClip) return c;
+        if (!chosen.has(c.id)) return c;
         const at = snapBeat(c.start_beat, mode);
         if (at === c.start_beat) return c;
-        moved = at - c.start_beat;
+        moved += 1;
         return { ...c, start_beat: at };
       }),
     }));
     flashNotice(
       moved === 0
-        ? `The clip already sits on the ${mode} grid`
-        : `Quantized the clip to the ${mode} grid`
+        ? `The ${chosen.size > 1 ? "clips" : "clip"} already sit on the ${mode} grid`
+        : `Quantized ${moved} ${moved > 1 ? "clips" : "clip"} to the ${mode} grid`
     );
-  }, [mutate, selectedClip, snap, grid, flashNotice]);
+  }, [mutate, selectedClips, snap, grid, flashNotice]);
 
   const duplicateClip = useCallback(() => {
     const p = projectRef.current;
-    if (!p || !selectedClip) return;
-    const clip = p.clips.find((c) => c.id === selectedClip);
-    if (!clip) return;
-    const copy: Clip = {
+    if (!p || selectedClips.length === 0) return;
+    const chosen = selectedClips
+      .map((id) => p.clips.find((c) => c.id === id))
+      .filter((clip): clip is Clip => Boolean(clip));
+    if (chosen.length === 0) return;
+    const copies: Clip[] = chosen.map((clip) => ({
       ...clip,
       id: newId("clip"),
       start_beat: clip.start_beat + clipLengthBeats(clip, p.tempo),
-    };
-    mutate((prev) => ({ ...prev, clips: [...prev.clips, copy] }));
-    setSelectedClip(copy.id);
-  }, [mutate, selectedClip]);
+    }));
+    mutate((prev) => ({ ...prev, clips: [...prev.clips, ...copies] }));
+    setSelectedClips(copies.map((copy) => copy.id));
+  }, [mutate, selectedClips]);
 
   /** Arrow keys move the selected clip one grid step; with Shift held the step
    *  is a sixteenth, for fine placing. */
   const nudgeClip = useCallback(
     (direction: -1 | 1, fine: boolean) => {
-      if (!selectedClip) return;
+      if (selectedClips.length === 0) return;
+      const chosen = new Set(selectedClips);
       const step = fine
         ? 0.25
         : snap === "bar"
@@ -1106,13 +1143,13 @@ export default function App() {
       mutate((prev) => ({
         ...prev,
         clips: prev.clips.map((c) =>
-          c.id === selectedClip
+          chosen.has(c.id)
             ? { ...c, start_beat: Math.max(0, c.start_beat + direction * step) }
             : c
         ),
       }));
     },
-    [mutate, selectedClip, snap]
+    [mutate, selectedClips, snap, project?.time_sig]
   );
 
   const copyClip = useCallback(() => {
@@ -2388,13 +2425,15 @@ export default function App() {
         onZoom={setPxPerBeat}
           snap={snap}
           selectedClip={selectedClip}
+          selectedClips={selectedClips}
           selectedTrack={selectedTrack}
-          onSelectClip={(id) => {
-            setSelectedClip(id);
+          onSelectClip={(id, additive) => {
+            selectClip(id, additive === true);
             // Choosing a clip puts the editor on that clip, not on the sample
             // that was loaded before it.
             if (id !== null) setBrowserPick(null);
           }}
+          onSelectClips={(ids) => setSelectedClips(ids)}
           onSelectTrack={setSelectedTrack}
           onSeek={onSeek}
           onMoveClip={moveClip}
