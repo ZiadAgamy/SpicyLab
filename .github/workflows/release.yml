@@ -40,7 +40,6 @@ jobs:
 
   linux:
     name: build linux app
-    needs: release
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
