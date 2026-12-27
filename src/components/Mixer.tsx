@@ -388,6 +388,15 @@ export default function Mixer({
           </div>
         )}
 
+        {tab === "piano" && !(pianoClip && pianoTrack) && (
+          <div className="dock-empty">
+            <p className="dock-empty-title">Piano roll</p>
+            <p className="empty-sub">
+              Pick a MIDI clip on the timeline first: the roll writes into the clip you select.
+            </p>
+          </div>
+        )}
+
         {tab === "piano" && pianoClip && pianoTrack && (
           <PianoRoll
             timeSig={project.time_sig}
