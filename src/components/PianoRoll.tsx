@@ -94,6 +94,26 @@ export default function PianoRoll({
   useEffect(() => {
     selectedRef.current = selected;
   }, [selected]);
+  // A left drag that starts on empty grid paints a selection box. It is a
+  // separate ref from a note drag: the box has no note to move, and the note
+  // under the press is only written if the press ends without moving, so a
+  // plain click still draws.
+  const marqueeRef = useRef<{
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    additive: boolean;
+    base: string[];
+    moved: boolean;
+    note: Note;
+  } | null>(null);
+  const [marquee, setMarquee] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const pick = useCallback((id: string, additive: boolean) => {
     setSelected((prev) => {
       if (!additive) return [id];
@@ -208,6 +228,39 @@ export default function PianoRoll({
   }, [commit]);
 
   const onPointerMove = useCallback((event: PointerEvent) => {
+    const box = marqueeRef.current;
+    if (box) {
+      const dx = event.clientX - box.startX;
+      const dy = event.clientY - box.startY;
+      // a few pixels of travel is still a click, so drawing keeps working
+      if (!box.moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      box.moved = true;
+      const rect = gridRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const left = Math.min(box.x, x);
+      const top = Math.min(box.y, y);
+      const width = Math.abs(x - box.x);
+      const height = Math.abs(y - box.y);
+      setMarquee({ left, top, width, height });
+      const pxPerBeatNow = live.current.pxPerBeat;
+      const touched = notesRef.current
+        .filter((note) => {
+          const noteLeft = note.start * pxPerBeatNow;
+          const noteWidth = Math.max(6, note.length * pxPerBeatNow);
+          const noteTop = (HIGH - note.pitch) * ROW_H;
+          return (
+            noteLeft < left + width &&
+            noteLeft + noteWidth > left &&
+            noteTop < top + height &&
+            noteTop + ROW_H > top
+          );
+        })
+        .map((note) => note.id);
+      setSelected(box.additive ? Array.from(new Set([...box.base, ...touched])) : touched);
+      return;
+    }
     const state = dragRef.current;
     if (!state) return;
     const { pxPerBeat, clipBeats, snapTo, step } = live.current;
@@ -226,12 +279,24 @@ export default function PianoRoll({
   }, [setPreview]);
 
   const onPointerUp = useCallback(() => {
-    const state = dragRef.current;
-    const current = previewRef.current;
-    dragRef.current = null;
+    const box = marqueeRef.current;
+    marqueeRef.current = null;
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onPointerUp);
+    if (box) {
+      setMarquee(null);
+      if (!box.moved) {
+        const next = [...notesRef.current, box.note];
+        notesRef.current = next;
+        setSelected([box.note.id]);
+        live.current.commit(next);
+      }
+      return;
+    }
+    const state = dragRef.current;
+    const current = previewRef.current;
+    dragRef.current = null;
     if (state && current && current.id === state.id) {
       const base = notesRef.current;
       const set = selectedRef.current;
@@ -274,6 +339,9 @@ export default function PianoRoll({
     note: Note,
     mode: DragMode
   ) => {
+    // A right press opens the note's own menu and deletes it; it must not also
+    // start a move, or the release would write the deleted note back.
+    if (event.button !== 0) return;
     event.stopPropagation();
     event.preventDefault();
     // Shift-click only builds the selection; a drag starts on a plain press.
@@ -310,10 +378,15 @@ export default function PianoRoll({
 
   // A press on empty grid adds a note where you pressed and starts dragging it,
   // so one gesture sets the pitch, the start and the length.
-  const addNote = (event: React.PointerEvent) => {
+  // A press on empty grid starts a box select: move the pointer and it paints
+  // a marquee over the notes it touches, release without moving and it writes
+  // the note the press landed on.
+  const startMarquee = (event: React.PointerEvent) => {
     if (event.button !== 0) return;
     // past the end of the clip is not part of the pattern
     if (beatAt(event.clientX) >= clipBeats) return;
+    const rect = gridRef.current?.getBoundingClientRect();
+    if (!rect) return;
     const start = Math.max(0, Math.min(clipBeats - (step || 0.25), snapTo(beatAt(event.clientX))));
     const length = Math.min(step > 0 ? step : 1, clipBeats - start);
     const note: Note = {
@@ -323,15 +396,16 @@ export default function PianoRoll({
       length: Math.max(0.125, length),
       velocity: 0.8,
     };
-    setSelected([note.id]);
-    dragRef.current = {
-      mode: "move",
-      id: note.id,
+    marqueeRef.current = {
       startX: event.clientX,
       startY: event.clientY,
-      origin: note,
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+      additive: event.shiftKey,
+      base: event.shiftKey ? [...selectedRef.current] : [],
+      moved: false,
+      note,
     };
-    setPreview(note);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerUp);
@@ -384,8 +458,8 @@ export default function PianoRoll({
           {bars === 1 ? "" : "s"}
         </span>
         <span className="proll-hint">
-          Click the grid to add a note · drag to move · drag the right edge to lengthen ·
-          double-click or right-click a note to delete
+          Click the grid to add a note · drag on empty space to box-select · drag a note to
+          move · double-click or right-click a note to delete
         </span>
         <button
           className="abtn"
@@ -464,7 +538,7 @@ export default function PianoRoll({
             className="proll-grid"
             ref={gridRef}
             style={{ width: gridWidth, height: ROWS * ROW_H }}
-            onPointerDown={addNote}
+            onPointerDown={startMarquee}
           >
             {Array.from({ length: ROWS }, (_, index) => {
               const pitch = HIGH - index;
@@ -530,6 +604,18 @@ export default function PianoRoll({
                 </div>
               );
             })}
+
+            {marquee && (
+              <div
+                className="proll-marquee"
+                style={{
+                  left: marquee.left,
+                  top: marquee.top,
+                  width: marquee.width,
+                  height: marquee.height,
+                }}
+              />
+            )}
 
             {gridWidth > clipWidth && (
               <div
