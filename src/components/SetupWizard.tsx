@@ -60,7 +60,20 @@ function SetupPicker({
   title?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
+
+  /** The wizard scrolls, so the list is placed against the window instead of
+   * inside the panel, where it would be clipped. */
+  const place = () => {
+    const rect = box.current?.getBoundingClientRect();
+    if (!rect) return;
+    const rows = options.length * 26 + 8;
+    const below = rect.bottom + 3;
+    const top = below + rows > window.innerHeight - 8 ? Math.max(8, rect.top - rows - 3) : below;
+    setPos({ top, left: rect.left, width: rect.width });
+    setOpen(true);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -88,13 +101,17 @@ function SetupPicker({
         title={title}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => (open ? setOpen(false) : place())}
       >
         <span>{chosen ? chosen.label : ""}</span>
         <i className="setup-caret" aria-hidden="true" />
       </button>
       {open && (
-        <div className="setup-list" role="listbox">
+        <div
+          className="setup-list"
+          role="listbox"
+          style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, minWidth: pos?.width ?? 0 }}
+        >
           {options.map((item) => (
             <button
               key={item.value}

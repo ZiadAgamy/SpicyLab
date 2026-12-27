@@ -3049,10 +3049,7 @@ select,
 }
 
 .setup-list {
-  position: absolute;
-  top: calc(100% + 3px);
-  left: 0;
-  min-width: 100%;
+  position: fixed;
   background: #1b1a18;
   border: 1px solid #3a3733;
   border-radius: 4px;
