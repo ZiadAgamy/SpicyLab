@@ -332,6 +332,7 @@ export default function Mixer({
 
         {tab === "piano" && pianoClip && pianoTrack && (
           <PianoRoll
+            timeSig={project.time_sig}
             clip={pianoClip}
             track={pianoTrack}
             tempo={project.tempo}

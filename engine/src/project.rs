@@ -399,6 +399,10 @@ fn default_stretch() -> f32 {
     1.0
 }
 
+fn default_time_sig() -> [u32; 2] {
+    [4, 4]
+}
+
 fn default_stretch_mode() -> String {
     "stretch".to_string()
 }
@@ -409,6 +413,10 @@ pub struct Project {
     pub schema: u32,
     pub name: String,
     pub tempo: f64,
+    /// Project meter: beats per bar, and the note value that gets one beat.
+    /// Absent in older files, which are all 4/4.
+    #[serde(default = "default_time_sig")]
+    pub time_sig: [u32; 2],
     pub tracks: Vec<Track>,
     pub clips: Vec<Clip>,
     pub media: Vec<MediaAsset>,
@@ -428,6 +436,7 @@ impl Default for Project {
             schema: SCHEMA,
             name: "Untitled project".to_string(),
             tempo: 120.0,
+            time_sig: [4, 4],
             tracks: Vec::new(),
             clips: Vec::new(),
             media: Vec::new(),

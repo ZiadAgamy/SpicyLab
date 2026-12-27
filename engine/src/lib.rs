@@ -32,7 +32,12 @@ pub const HEADLESS_ALSA_CONF: &str = include_str!("../alsa/headless-null.conf");
 pub const TEST_TONE_HZ: f32 = 440.0;
 pub const TEST_TONE_AMP: f32 = 0.125;
 
-const BEATS_PER_BAR: f64 = 4.0;
+/// Quarter-note beats in one bar of `time_sig`: 4/4 is 4, 7/8 is 3.5.
+fn beats_per_bar(time_sig: [u32; 2]) -> f64 {
+    let num = time_sig[0].max(1) as f64;
+    let den = time_sig[1].max(1) as f64;
+    num * 4.0 / den
+}
 const PPQ: f64 = 960.0;
 const REQUESTED_PERIOD: u32 = 512;
 const MAX_VOICES: usize = 16;
@@ -242,6 +247,7 @@ struct TrackPlan {
 }
 
 struct Snapshot {
+    time_sig: [u32; 2],
     tracks: Vec<TrackPlan>,
     media: HashMap<String, Arc<Vec<f32>>>,
     master_fx: fx::FxSet,
@@ -250,6 +256,7 @@ struct Snapshot {
 impl Snapshot {
     fn empty() -> Self {
         Self {
+            time_sig: [4, 4],
             tracks: Vec::new(),
             media: HashMap::new(),
             master_fx: fx::FxSet::default(),
@@ -951,7 +958,8 @@ impl EngineHandle {
         if bars > 0.0 {
             let bpm = self.shared.clock.lock().unwrap().bpm;
             let sr = self.status.sample_rate as f64;
-            let frames = (bars * BEATS_PER_BAR * 60.0 / bpm * sr).round().max(1.0) as u64;
+            let bpb = beats_per_bar(self.shared.snapshot.lock().unwrap().time_sig);
+            let frames = (bars * bpb * 60.0 / bpm * sr).round().max(1.0) as u64;
             self.shared.playing.store(false, Ordering::Relaxed);
             self.shared.recording.store(false, Ordering::Relaxed);
             self.shared.count_in_len.store(frames, Ordering::Relaxed);
@@ -1299,14 +1307,18 @@ impl EngineHandle {
             (clock.bpm, beats)
         };
         let peak = f32::from_bits(self.shared.peak_bits.load(Ordering::Relaxed));
+        let time_sig = self.shared.snapshot.lock().unwrap().time_sig;
+        let bpb = beats_per_bar(time_sig);
+        let bar = (beats / bpb).floor();
+        let pulse = (beats - bar * bpb) * (time_sig[1].max(1) as f64 / 4.0);
 
         TransportState {
             playing: self.shared.playing.load(Ordering::Relaxed),
             seconds: beats * 60.0 / bpm,
             beats,
-            bars: (beats / BEATS_PER_BAR).floor() as u32 + 1,
-            beat_in_bar: (beats % BEATS_PER_BAR).floor() as u32 + 1,
-            ticks: (beats.fract() * PPQ) as u32,
+            bars: bar as u32 + 1,
+            beat_in_bar: pulse.floor() as u32 + 1,
+            ticks: (pulse.fract() * PPQ) as u32,
             frames,
             peak,
             peak_db: 20.0 * peak.max(1e-9).log10(),
@@ -1572,6 +1584,7 @@ impl EngineHandle {
         }
         let master_fx = fx::build_fx(&project.master_fx);
         *self.shared.snapshot.lock().unwrap() = Arc::new(Snapshot {
+            time_sig: project.time_sig,
             tracks,
             media,
             master_fx,
@@ -2437,6 +2450,10 @@ where
             let sec_per_beat = 60.0 / bpm;
             let count_len = state.count_in_len.load(Ordering::Relaxed);
             let frames_per_beat = sr as f64 * sec_per_beat;
+            let time_sig = snapshot.time_sig;
+            let pulses_per_bar = time_sig[0].max(1) as i64;
+            let frames_per_pulse =
+                frames_per_beat * 4.0 / time_sig[1].max(1) as f64;
 
             // Loop region: when the playhead reaches the end, put it back at the
             // start by re-anchoring the clock, so the beat the mixer reads next
@@ -2552,10 +2569,11 @@ where
                 if click_on {
                     let beat_pos =
                         anchor_beats + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
-                    let beat = beat_pos.floor() as i64;
+                    let beat =
+                        (beat_pos * (time_sig[1].max(1) as f64 / 4.0)).floor() as i64;
                     if beat != last_beat {
                         last_beat = beat;
-                        let downbeat = beat.rem_euclid(4) == 0;
+                        let downbeat = beat.rem_euclid(pulses_per_bar) == 0;
                         click_step =
                             TAU * (if downbeat { 1760.0 } else { 1100.0 }) / sr;
                         click_phase = 0.0;
@@ -2568,10 +2586,10 @@ where
                 let mut count_left = state.count_in_left.load(Ordering::Relaxed);
                 if count_left > 0 {
                     let beat =
-                        (count_len.saturating_sub(count_left) as f64 / frames_per_beat) as i64;
+                        (count_len.saturating_sub(count_left) as f64 / frames_per_pulse) as i64;
                     if beat != count_beat {
                         count_beat = beat;
-                        let downbeat = beat.rem_euclid(4) == 0;
+                        let downbeat = beat.rem_euclid(pulses_per_bar) == 0;
                         click_step = TAU * (if downbeat { 1760.0 } else { 1100.0 }) / sr;
                         click_phase = 0.0;
                         click_amp = if downbeat { 0.3 } else { 0.18 };

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Magnet, Minus, Plus } from "@phosphor-icons/react";
 import { STEP_WEIGHT, stateWeight } from "../lib/icons";
 import type { Clip, Note, SnapMode, Track } from "../lib/types";
-import { BEATS_PER_BAR, clipLengthBeats, newId, noteName, snapStep } from "../lib/types";
+import { beatsPerBar, clipLengthBeats, newId, noteName, snapStep } from "../lib/types";
 
 type Props = {
   clip: Clip;
   track: Track;
   tempo: number;
+  /** The project meter, so a bar line falls where the project says it does. */
+  timeSig?: [number, number];
   pxPerBeat: number;
   snap: SnapMode;
   grid: SnapMode;
@@ -58,6 +60,7 @@ export default function PianoRoll({
   clip,
   track,
   tempo,
+  timeSig,
   playheadBeat,
   onNotes,
 }: Props) {
@@ -286,7 +289,8 @@ export default function PianoRoll({
   );
   const ghost = preview && !notes.some((note) => note.id === preview.id) ? preview : null;
 
-  const bars = Math.ceil(clipBeats / BEATS_PER_BAR);
+  const bpb = beatsPerBar(timeSig);
+  const bars = Math.ceil(clipBeats / bpb);
   const playheadInClip = playheadBeat - clip.start_beat;
   const showPlayhead = playheadInClip >= 0 && playheadInClip <= clipBeats;
 
@@ -397,8 +401,16 @@ export default function PianoRoll({
             {Array.from({ length: Math.ceil(gridBeats) }, (_, beat) => (
               <i
                 key={`beat-${beat}`}
-                className={`proll-beat${beat % BEATS_PER_BAR === 0 ? " bar" : ""}`}
+                className="proll-beat"
                 style={{ left: beat * pxPerBeat }}
+              />
+            ))}
+
+            {Array.from({ length: bars }, (_, bar) => (
+              <i
+                key={`bar-${bar}`}
+                className="proll-beat bar"
+                style={{ left: bar * bpb * pxPerBeat }}
               />
             ))}
 

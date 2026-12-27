@@ -188,6 +188,9 @@ export type FxSlot = {
 export type Project = {
   name: string;
   tempo: number;
+  /** Project meter: beats per bar, and the note value that gets one beat.
+   *  Older projects have none, and open as 4/4. */
+  time_sig?: [number, number];
   tracks: Track[];
   clips: Clip[];
   media: MediaAsset[];
@@ -199,6 +202,27 @@ export type Project = {
 
 export const TRACK_COLORS = ["#d9382f", "#c08a3e", "#4e8f86", "#4e7fb0", "#8b6fae"];
 export const BEATS_PER_BAR = 4;
+export const DEFAULT_TIME_SIG: [number, number] = [4, 4];
+/** The meters the project control steps through. */
+export const METERS: [number, number][] = [
+  [4, 4],
+  [3, 4],
+  [5, 4],
+  [6, 8],
+  [7, 8],
+  [12, 8],
+];
+
+/** Quarter-note beats in one bar of `timeSig`: 4/4 is 4, 7/8 is 3.5. */
+export function beatsPerBar(timeSig?: [number, number]): number {
+  const [num, den] = timeSig ?? DEFAULT_TIME_SIG;
+  return (Math.max(1, num) * 4) / Math.max(1, den);
+}
+
+/** How many pulses (denominator notes) one bar of `timeSig` holds. */
+export function pulsesPerBar(timeSig?: [number, number]): number {
+  return Math.max(1, (timeSig ?? DEFAULT_TIME_SIG)[0]);
+}
 
 export function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -260,15 +284,24 @@ export function projectEndBeat(project: Project): number {
 
 export type SnapMode = "bar" | "beat" | "half" | "off";
 
-export function snapBeat(value: number, mode: SnapMode): number {
+export function snapBeat(
+  value: number,
+  mode: SnapMode,
+  timeSig?: [number, number]
+): number {
   if (mode === "off") return Math.max(0, value);
-  const step = mode === "bar" ? BEATS_PER_BAR : mode === "half" ? 0.5 : 1;
+  const step = mode === "bar" ? beatsPerBar(timeSig) : mode === "half" ? 0.5 : 1;
   return Math.max(0, Math.round(value / step) * step);
 }
 
-export function formatBeats(beats: number): string {
-  const bar = Math.floor(beats / BEATS_PER_BAR) + 1;
-  const beat = Math.floor(beats % BEATS_PER_BAR) + 1;
-  const tick = Math.floor((beats % 1) * 960);
-  return `${String(bar).padStart(3, "0")}.${beat}.${String(tick).padStart(3, "0")}`;
+export function formatBeats(beats: number, timeSig?: [number, number]): string {
+  const [num, den] = timeSig ?? DEFAULT_TIME_SIG;
+  const bpb = beatsPerBar(timeSig);
+  const bar = Math.floor(beats / bpb);
+  const pulse = (beats - bar * bpb) * (den / 4);
+  const beat = Math.floor(pulse) + 1;
+  const tick = Math.floor((pulse % 1) * 960);
+  const bars = Math.min(bar + 1, 999);
+  const beatsOut = Math.min(beat, num);
+  return `${String(bars).padStart(3, "0")}.${beatsOut}.${String(tick).padStart(3, "0")}`;
 }

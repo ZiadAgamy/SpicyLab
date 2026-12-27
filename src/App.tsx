@@ -14,8 +14,10 @@ import type {
   TrackKind,
 } from "./lib/types";
 import {
-  BEATS_PER_BAR,
+  DEFAULT_TIME_SIG,
+  METERS,
   TRACK_COLORS,
+  beatsPerBar,
   clipLengthBeats,
   isMidiClip,
   newId,
@@ -546,7 +548,7 @@ export default function App() {
           track_id: track.id,
           media_id: asset.id,
           name: asset.name.replace(/\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|aif|aiff)$/i, ""),
-          start_beat: snapBeat(transport?.beats ?? 0, snap),
+          start_beat: snapBeat(transport?.beats ?? 0, snap, project?.time_sig),
           source_offset_sec: 0,
           duration_sec: asset.duration_sec,
           gain: 1,
@@ -815,6 +817,15 @@ export default function App() {
       setError(String(e));
     }
   }, [recording, finishRecording]);
+
+  /** The project meter: the control steps through the common ones. */
+  const onMeter = useCallback(() => {
+    mutate((p) => {
+      const cur = p.time_sig ?? DEFAULT_TIME_SIG;
+      const at = METERS.findIndex((m) => m[0] === cur[0] && m[1] === cur[1]);
+      return { ...p, time_sig: METERS[(at + 1) % METERS.length] };
+    });
+  }, [mutate]);
 
   const onTempo = useCallback(
     async (bpm: number) => {
@@ -1088,7 +1099,7 @@ export default function App() {
       const step = fine
         ? 0.25
         : snap === "bar"
-          ? BEATS_PER_BAR
+          ? beatsPerBar(project?.time_sig)
           : snap === "half"
             ? 0.5
             : 1;
@@ -1120,7 +1131,7 @@ export default function App() {
     const copy: Clip = {
       ...clip,
       id: newId("clip"),
-      start_beat: snapBeat(transport?.beats ?? 0, snap),
+      start_beat: snapBeat(transport?.beats ?? 0, snap, project?.time_sig),
     };
     mutate((prev) => ({ ...prev, clips: [...prev.clips, copy] }));
     setSelectedClip(copy.id);
@@ -1139,7 +1150,7 @@ export default function App() {
         track_id: trackId,
         media_id: "",
         name: "MIDI",
-        start_beat: Math.max(0, snapBeat(atBeat, snap)),
+        start_beat: Math.max(0, snapBeat(atBeat, snap, project?.time_sig)),
         source_offset_sec: 0,
         duration_sec: (lengthBeats * 60) / p.tempo,
         gain: 1,
@@ -1435,7 +1446,7 @@ export default function App() {
             track_id: track.id,
             media_id: asset.id,
             name: asset.name,
-            start_beat: snapBeat(beats, snap),
+            start_beat: snapBeat(beats, snap, project?.time_sig),
             source_offset_sec: 0,
             duration_sec: asset.duration_sec,
             gain: 1,
@@ -1483,7 +1494,7 @@ export default function App() {
           const track = wanted ?? makeTrack("audio", prev.tracks.length);
           const tracks = wanted ? prev.tracks : [...prev.tracks, track];
           const secPerBeat = 60 / prev.tempo;
-          let at = snapBeat(Math.max(0, beat), snap);
+          let at = snapBeat(Math.max(0, beat), snap, project?.time_sig);
           const clips: Clip[] = [];
           for (const asset of imported) {
             clips.push({
@@ -2148,6 +2159,8 @@ export default function App() {
         canUndo={historyDepth.undo > 0}
         canRedo={historyDepth.redo > 0}
         onTempo={onTempo}
+        timeSig={project.time_sig ?? DEFAULT_TIME_SIG}
+        onMeter={onMeter}
         onTapTempo={onTapTempo}
         tapping={tapping}
         onExport={() => setExportOpen(true)}

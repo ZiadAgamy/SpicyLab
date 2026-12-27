@@ -37,6 +37,9 @@ type Props = {
   canUndo: boolean;
   canRedo: boolean;
   onTempo: (bpm: number) => void;
+  /** The project meter: beats per bar and the note value that gets one beat. */
+  timeSig: [number, number];
+  onMeter: () => void;
   onTapTempo: () => void;
   tapping: boolean;
   onImport: () => void;
@@ -93,6 +96,8 @@ export default function TopBar({
   canUndo,
   canRedo,
   onTempo,
+  timeSig,
+  onMeter,
   onTapTempo,
   tapping,
   onImport,
@@ -270,6 +275,22 @@ export default function TopBar({
             aria-label="Tap tempo"
           >
             TAP
+          </button>
+        </span>
+      </div>
+
+      <div className="vr" />
+
+      <div className="rd">
+        <span className="lb">METER</span>
+        <span className="vv num">
+          <button
+            className="tap"
+            onClick={onMeter}
+            title="Project meter: click to step through 4/4, 3/4, 5/4, 6/8, 7/8 and 12/8"
+            aria-label="Project meter"
+          >
+            {timeSig[0]}/{timeSig[1]}
           </button>
         </span>
       </div>

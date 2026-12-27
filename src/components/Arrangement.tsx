@@ -16,7 +16,7 @@ import type {
   SnapMode,
   Track,
 } from "../lib/types";
-import { BEATS_PER_BAR, clipLengthBeats, isMidiClip, projectEndBeat, snapBeat } from "../lib/types";
+import { beatsPerBar, clipLengthBeats, isMidiClip, projectEndBeat, snapBeat } from "../lib/types";
 import { anchorScrollLeft, beatUnderPointer, zoomFromWheel } from "../lib/zoom";
 import Waveform from "./Waveform";
 
@@ -78,9 +78,10 @@ function laneValue(param: AutoParam, value: number): string {
   return param === "gain" ? `${Math.round(value * 100)}%` : `${value.toFixed(2)} s`;
 }
 
-function positionLabel(startBeat: number): string {
-  const bar = Math.floor(startBeat / BEATS_PER_BAR) + 1;
-  const beat = Math.floor(startBeat % BEATS_PER_BAR) + 1;
+function positionLabel(startBeat: number, timeSig?: [number, number]): string {
+  const bar = Math.floor(startBeat / beatsPerBar(timeSig)) + 1;
+  const beat = Math.floor((startBeat - (bar - 1) * beatsPerBar(timeSig)) *
+    ((timeSig ?? [4, 4])[1] / 4)) + 1;
   return `${bar}.${beat}`;
 }
 
@@ -179,20 +180,23 @@ export default function Arrangement({
 
   const tempo = project.tempo;
   const secPerBeat = 60 / tempo;
-  const barWidth = BEATS_PER_BAR * pxPerBeat;
+  const timeSig = project.time_sig;
+  const bpb = beatsPerBar(timeSig);
+  const pulses = Math.max(1, (timeSig ?? [4, 4])[0]);
+  const pulseBeats = 4 / Math.max(1, (timeSig ?? [4, 4])[1]);
+  const barWidth = bpb * pxPerBeat;
   // The grid never stops before the right edge of the view: past the last clip
   // the timeline still reads as a timeline, and the playhead can go there.
-  const projectBeats =
-    Math.ceil((projectEndBeat(project) + 8) / BEATS_PER_BAR) * BEATS_PER_BAR;
+  const projectBeats = Math.ceil((projectEndBeat(project) + 8) / bpb) * bpb;
   const visibleBeats = viewWidth > 0 ? viewWidth / pxPerBeat : 0;
   const playheadBeat = transport?.beats ?? 0;
   const endBeat = Math.max(
     16,
     projectBeats,
-    Math.ceil((visibleBeats + 2) / BEATS_PER_BAR) * BEATS_PER_BAR,
-    Math.ceil((playheadBeat + 8) / BEATS_PER_BAR) * BEATS_PER_BAR
+    Math.ceil((visibleBeats + 2) / bpb) * bpb,
+    Math.ceil((playheadBeat + 8) / bpb) * bpb
   );
-  const bars = Math.ceil(endBeat / BEATS_PER_BAR);
+  const bars = Math.ceil(endBeat / bpb);
   const totalWidth = bars * barWidth;
   const contentWidth = endBeat * pxPerBeat;
   const playheadX = playheadBeat * pxPerBeat;
@@ -305,7 +309,7 @@ export default function Arrangement({
         });
         const rawBeat = (x - rect.left + el.scrollLeft) / pxPerBeat;
         const beat = rawBeat < 0 ? 0 : rawBeat;
-        onDropFiles(payload.paths, target, snapBeat(beat, snap));
+        onDropFiles(payload.paths, target, snapBeat(beat, snap, project.time_sig));
       })
       .then((fn) => {
         if (cancelled) fn();
@@ -326,13 +330,13 @@ export default function Arrangement({
       if (state.mode === "move") {
         setDrag({
           id: state.id,
-          start: Math.max(0, snapBeat(state.start + deltaBeats, snap)),
+          start: Math.max(0, snapBeat(state.start + deltaBeats, snap, project.time_sig)),
           offset: state.offset,
           duration: state.duration,
         });
       } else if (state.mode === "trim-start") {
         const maxStart = state.start + state.duration / secPerBeat - 0.25;
-        const start = Math.min(Math.max(0, snapBeat(state.start + deltaBeats, snap)), maxStart);
+        const start = Math.min(Math.max(0, snapBeat(state.start + deltaBeats, snap, project.time_sig)), maxStart);
         const shift = (start - state.start) * secPerBeat;
         setDrag({
           id: state.id,
@@ -403,7 +407,7 @@ export default function Arrangement({
     const rect = element.getBoundingClientRect();
     const beat = Math.max(0, (event.clientX - rect.left) / pxPerBeat);
     const value = Math.max(0, Math.min(2, 2 * (1 - (event.clientY - rect.top) / rect.height)));
-    return { beat: snapBeat(beat, snap), value: Math.round(value * 100) / 100 };
+    return { beat: snapBeat(beat, snap, project.time_sig), value: Math.round(value * 100) / 100 };
   };
 
   const addAutoPoint = (event: React.PointerEvent<HTMLDivElement>, track: Track) => {
@@ -500,15 +504,15 @@ export default function Arrangement({
             onPointerDown={(event) => {
               // Alt-drag draws the loop region; a plain click still moves the playhead.
               if (event.altKey) {
-                const from = snapBeat(beatAt(event.clientX), snap);
+                const from = snapBeat(beatAt(event.clientX), snap, project.time_sig);
                 setLoopDrag({ start: from, end: from });
                 const move = (ev: PointerEvent) =>
-                  setLoopDrag({ start: from, end: snapBeat(beatAt(ev.clientX), snap) });
+                  setLoopDrag({ start: from, end: snapBeat(beatAt(ev.clientX), snap, project.time_sig) });
                 const up = (ev: PointerEvent) => {
                   window.removeEventListener("pointermove", move);
                   window.removeEventListener("pointerup", up);
                   setLoopDrag(null);
-                  const to = snapBeat(beatAt(ev.clientX), snap);
+                  const to = snapBeat(beatAt(ev.clientX), snap, project.time_sig);
                   const low = Math.min(from, to);
                   const high = Math.max(from, to);
                   if (high > low + 0.01) onLoopRegion(low, high);
@@ -517,7 +521,7 @@ export default function Arrangement({
                 window.addEventListener("pointerup", up);
                 return;
               }
-              onSeek(snapBeat(beatAt(event.clientX), snap));
+              onSeek(snapBeat(beatAt(event.clientX), snap, project.time_sig));
             }}
             title="Click to move the playhead · Alt-drag to set the loop region"
           >
@@ -553,11 +557,11 @@ export default function Arrangement({
                   onSelectTrack(track.id);
                   // In automation mode the lane edits points, not the playhead.
                   if (track.show_automation) return;
-                  onSeek(snapBeat(beatAt(event.clientX), snap));
+                  onSeek(snapBeat(beatAt(event.clientX), snap, project.time_sig));
                 }}
                 onDoubleClick={(event) => {
                   if (track.kind !== "instrument") return;
-                  onCreateMidi(track.id, snapBeat(beatAt(event.clientX), snap));
+                  onCreateMidi(track.id, snapBeat(beatAt(event.clientX), snap, project.time_sig));
                 }}
                 title={
                   track.kind === "instrument"
@@ -666,7 +670,7 @@ export default function Arrangement({
                       >
                         <div className="chead">
                           <span>{clip.name}</span>
-                          <span className="cpos num">{positionLabel(start)}</span>
+                          <span className="cpos num">{positionLabel(start, project.time_sig)}</span>
                         </div>
                         {midi ? (
                           <MidiPreview
@@ -708,11 +712,13 @@ export default function Arrangement({
               {Array.from({ length: bars }, (_, index) => (
                 <Fragment key={`bar-${index}`}>
                   <i className="g-bar" style={{ left: index * barWidth }} />
-                  {[1, 2, 3].map((beat) => (
+                  {Array.from({ length: pulses - 1 }, (_, k) => (
                     <i
                       className="g-beat"
-                      key={beat}
-                      style={{ left: index * barWidth + beat * pxPerBeat }}
+                      key={k}
+                      style={{
+                        left: index * barWidth + (k + 1) * pulseBeats * pxPerBeat,
+                      }}
                     />
                   ))}
                 </Fragment>
