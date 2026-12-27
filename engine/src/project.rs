@@ -443,12 +443,23 @@ fn default_stretch_mode() -> String {
     "stretch".to_string()
 }
 
+/// A tempo that starts at a beat and holds until the next change. A project
+/// with none of these plays at its own tempo from the start.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TempoChange {
+    pub beat: f64,
+    pub bpm: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     #[serde(default = "default_schema")]
     pub schema: u32,
     pub name: String,
     pub tempo: f64,
+    /// Tempo changes after the start, in any order. Empty means one tempo.
+    #[serde(default)]
+    pub tempo_changes: Vec<TempoChange>,
     /// Project meter: beats per bar, and the note value that gets one beat.
     /// Absent in older files, which are all 4/4.
     #[serde(default = "default_time_sig")]
@@ -472,6 +483,7 @@ impl Default for Project {
             schema: SCHEMA,
             name: "Untitled project".to_string(),
             tempo: 120.0,
+            tempo_changes: Vec::new(),
             time_sig: [4, 4],
             tracks: Vec::new(),
             clips: Vec::new(),
@@ -712,4 +724,128 @@ pub fn read_wav_f32(path: &Path) -> Result<(Vec<f32>, u32), String> {
             .collect();
     }
     Ok((samples, rate))
+}
+
+impl Project {
+    /// The tempo segments in order: the project's own tempo from beat 0, then
+    /// every change after it. A change at or before the start is ignored, and a
+    /// change landing on another one replaces it.
+    pub fn tempo_segments(&self) -> Vec<(f64, f64)> {
+        let mut segments: Vec<(f64, f64)> = vec![(0.0, self.tempo.max(1.0))];
+        let mut changes = self.tempo_changes.clone();
+        changes.sort_by(|a, b| {
+            a.beat
+                .partial_cmp(&b.beat)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        for change in changes {
+            if change.beat <= 0.0 || !(change.bpm > 0.0) {
+                continue;
+            }
+            let bpm = change.bpm.clamp(20.0, 300.0);
+            match segments.last_mut() {
+                Some(last) if (last.0 - change.beat).abs() < 1e-9 => last.1 = bpm,
+                _ => segments.push((change.beat, bpm)),
+            }
+        }
+        segments
+    }
+
+    /// The tempo playing at this beat.
+    pub fn tempo_at(&self, beat: f64) -> f64 {
+        let mut bpm = self.tempo.clamp(20.0, 300.0);
+        for (start, value) in self.tempo_segments() {
+            if beat + 1e-9 >= start {
+                bpm = value;
+            } else {
+                break;
+            }
+        }
+        bpm
+    }
+
+    /// How many seconds from the start of the timeline this beat falls at.
+    pub fn seconds_at(&self, beat: f64) -> f64 {
+        if beat <= 0.0 {
+            return 0.0;
+        }
+        let mut seconds = 0.0f64;
+        let mut from = 0.0f64;
+        let mut bpm = self.tempo.clamp(20.0, 300.0);
+        for (start, value) in self.tempo_segments() {
+            if beat <= start {
+                break;
+            }
+            seconds += (start - from) * 60.0 / bpm;
+            from = start;
+            bpm = value;
+        }
+        seconds + (beat - from) * 60.0 / bpm
+    }
+
+    /// The beat that falls this many seconds into the timeline.
+    pub fn beat_at(&self, seconds: f64) -> f64 {
+        let segments = self.tempo_segments();
+        let mut elapsed = 0.0f64;
+        for (index, (start, bpm)) in segments.iter().enumerate() {
+            let span = segments
+                .get(index + 1)
+                .map(|next| next.0 - start)
+                .unwrap_or(f64::INFINITY);
+            let length = span * 60.0 / bpm;
+            if seconds <= elapsed + length {
+                return start + (seconds - elapsed) * bpm / 60.0;
+            }
+            elapsed += length;
+        }
+        segments.last().map(|(start, _)| *start).unwrap_or(0.0)
+    }
+}
+
+#[cfg(test)]
+mod tempo_tests {
+    use super::*;
+
+    fn song(tempo: f64, changes: Vec<(f64, f64)>) -> Project {
+        let mut project = Project::default();
+        project.tempo = tempo;
+        project.tempo_changes = changes
+            .into_iter()
+            .map(|(beat, bpm)| TempoChange { beat, bpm })
+            .collect();
+        project
+    }
+
+    #[test]
+    fn one_tempo_reads_the_same_both_ways() {
+        let project = song(120.0, Vec::new());
+        // Two beats at 120 is one second, and eight beats is four.
+        assert!((project.seconds_at(2.0) - 1.0).abs() < 1e-9);
+        assert!((project.seconds_at(8.0) - 4.0).abs() < 1e-9);
+        assert!((project.beat_at(1.0) - 2.0).abs() < 1e-9);
+        assert!((project.beat_at(4.0) - 8.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_tempo_change_moves_the_seconds() {
+        // 120 for the first four beats (two seconds), then 60 after that.
+        let project = song(120.0, vec![(4.0, 60.0)]);
+        assert!((project.seconds_at(4.0) - 2.0).abs() < 1e-9);
+        assert!((project.seconds_at(8.0) - 6.0).abs() < 1e-9);
+        assert!((project.beat_at(2.0) - 4.0).abs() < 1e-9);
+        assert!((project.beat_at(6.0) - 8.0).abs() < 1e-9);
+        assert!((project.tempo_at(3.9) - 120.0).abs() < 1e-9);
+        assert!((project.tempo_at(4.1) - 60.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn changes_out_of_order_still_read_in_order() {
+        let project = song(100.0, vec![(8.0, 90.0), (4.0, 80.0)]);
+        let segments = project.tempo_segments();
+        assert_eq!(segments.len(), 3);
+        assert!((segments[1].0 - 4.0).abs() < 1e-9);
+        assert!((segments[2].0 - 8.0).abs() < 1e-9);
+        // 100 for four beats, 80 for four, then 90.
+        assert!((project.seconds_at(12.0) - (4.0 * 0.6 + 4.0 * 0.75 + 4.0 * 60.0 / 90.0)).abs() < 1e-9);
+    }
 }
