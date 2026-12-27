@@ -451,6 +451,14 @@ pub struct TempoChange {
     pub bpm: f64,
 }
 
+/// A named point in the arrangement, for finding a part of a song.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Marker {
+    pub beat: f64,
+    #[serde(default)]
+    pub name: String,
+}
+
 /// What the song is called and who made it. Written into exported files so a
 /// mix handed on still says what it is.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -476,6 +484,9 @@ pub struct Project {
     /// Title, artist, album, genre and cover, for the exported files.
     #[serde(default)]
     pub meta: ProjectMeta,
+    /// Named points in the arrangement, in any order.
+    #[serde(default)]
+    pub markers: Vec<Marker>,
     pub tempo: f64,
     /// Tempo changes after the start, in any order. Empty means one tempo.
     #[serde(default)]
@@ -503,6 +514,7 @@ impl Default for Project {
             schema: SCHEMA,
             name: "Untitled project".to_string(),
             meta: ProjectMeta::default(),
+            markers: Vec::new(),
             tempo: 120.0,
             tempo_changes: Vec::new(),
             time_sig: [4, 4],

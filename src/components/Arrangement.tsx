@@ -14,6 +14,7 @@ import type {
   TempoChange,
   Clip,
   Project,
+  Marker,
   SnapMode,
   Track,
 } from "../lib/types";
@@ -63,6 +64,9 @@ type Props = {
   onAutomation: (trackId: string, points: AutomationPoint[]) => void;
   /** Replace the project's tempo changes. */
   onTempoChanges: (changes: TempoChange[]) => void;
+  /** Replace the project's markers. */
+  markers: Marker[];
+  onMarkers: (markers: Marker[]) => void;
   /** Point the lane at another parameter. */
   onAutoParam: (trackId: string, param: AutoParam) => void;
 };
@@ -214,6 +218,8 @@ export default function Arrangement({
   onAutomation,
   onAutoParam,
   onTempoChanges,
+  markers,
+  onMarkers,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   // The loop region while it is being dragged out on the ruler.
@@ -568,6 +574,57 @@ export default function Arrangement({
     onTempoChanges(tempoChanges.filter((_, position) => position !== index));
   };
 
+  const [editingMarker, setEditingMarker] = useState<number | null>(null);
+  const [markerDraft, setMarkerDraft] = useState("");
+  const markerDragRef = useRef<number | null>(null);
+
+  /** A click on the marker lane adds a marker there; a click on one drags it. */
+  const addMarker = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    if ((event.target as HTMLElement).closest(".marker-point")) return;
+    const beat = snapBeat(beatAt(event.clientX), snap, project.time_sig);
+    const name = `Marker ${markers.length + 1}`;
+    onMarkers([...markers, { beat, name }].sort((a, b) => a.beat - b.beat));
+  };
+
+  const beginMarkerDrag = (event: React.PointerEvent<HTMLDivElement>, index: number) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    markerDragRef.current = index;
+  };
+
+  const moveMarkerDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const index = markerDragRef.current;
+    if (index === null) return;
+    const next = markers.slice();
+    if (!next[index]) return;
+    next[index] = { ...next[index], beat: snapBeat(beatAt(event.clientX), snap, project.time_sig) };
+    onMarkers(next);
+  };
+
+  const endMarkerDrag = () => {
+    if (markerDragRef.current === null) return;
+    markerDragRef.current = null;
+    onMarkers(markers.slice().sort((a, b) => a.beat - b.beat));
+  };
+
+  const removeMarker = (event: React.MouseEvent, index: number) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onMarkers(markers.filter((_, position) => position !== index));
+  };
+
+  const renameMarker = (index: number) => {
+    const name = markerDraft.trim();
+    if (name) {
+      const next = markers.slice();
+      next[index] = { ...next[index], name };
+      onMarkers(next);
+    }
+    setEditingMarker(null);
+  };
+
   const addAutoPoint = (event: React.PointerEvent<HTMLDivElement>, track: Track) => {
     // Only a left click adds a point; the right button removes one.
     if (event.button !== 0) return;
@@ -703,6 +760,48 @@ export default function Arrangement({
           </div>
 
           <div className="lanes" ref={lanesRef}>
+            <div
+              className="tempo-lane marker-lane"
+              onPointerDown={addMarker}
+              onContextMenu={(event) => event.preventDefault()}
+              title="Click to add a marker · drag it to move it · double-click to rename · right-click to remove it"
+            >
+              <span className="tempo-lane-name">MARKERS</span>
+              {markers.map((marker, index) => (
+                <div
+                  key={`${marker.beat}-${index}`}
+                  className="marker-point"
+                  style={{ left: marker.beat * pxPerBeat }}
+                  onPointerDown={(event) => beginMarkerDrag(event, index)}
+                  onPointerMove={moveMarkerDrag}
+                  onPointerUp={endMarkerDrag}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                    setEditingMarker(index);
+                    setMarkerDraft(marker.name);
+                  }}
+                  onContextMenu={(event) => removeMarker(event, index)}
+                  title={`${marker.name} at bar ${
+                    Math.floor(marker.beat / beatsPerBar(project.time_sig)) + 1
+                  } · drag to move · double-click to rename · right-click to remove`}
+                >
+                  {editingMarker === index ? (
+                    <input
+                      autoFocus
+                      value={markerDraft}
+                      onChange={(event) => setMarkerDraft(event.target.value)}
+                      onBlur={() => renameMarker(index)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") renameMarker(index);
+                        if (event.key === "Escape") setEditingMarker(null);
+                      }}
+                    />
+                  ) : (
+                    <b>{marker.name}</b>
+                  )}
+                </div>
+              ))}
+            </div>
             <div
               className="tempo-lane"
               onPointerDown={addTempoPoint}

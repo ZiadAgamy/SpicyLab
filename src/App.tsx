@@ -2693,6 +2693,8 @@ export default function App() {
           onTempoChanges={(changes: import("./lib/types").TempoChange[]) =>
             mutate((p) => ({ ...p, tempo_changes: changes }))
           }
+          markers={project?.markers ?? []}
+          onMarkers={(markers) => mutate((prev) => ({ ...prev, markers }))}
           onAutomation={(trackId, points) => {
             const track = project?.tracks.find((t) => t.id === trackId);
             if (!track) return;

@@ -213,9 +213,17 @@ export type ProjectMeta = {
   cover: string;
 };
 
+/** A named point in the arrangement. */
+export type Marker = {
+  beat: number;
+  name: string;
+};
+
 export type Project = {
   /** Title, artist, album, genre and cover, for the exported files. */
   meta?: ProjectMeta;
+  /** Named points in the arrangement. */
+  markers?: Marker[];
   name: string;
   tempo: number;
   /** Tempo changes after the start. Empty plays at the project tempo throughout. */
