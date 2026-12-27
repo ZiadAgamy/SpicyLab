@@ -293,7 +293,7 @@ Var WantDesktop
 Function VstPageShow
   ; start on the standard VST3 folder rather than an empty box
   ${If} $VstFolder == ""
-    StrCpy $VstFolder "$COMMONFILES\VST3"
+    StrCpy $VstFolder "$PROGRAMFILES64\Common Files\VST3"
   ${EndIf}
   !insertmacro MUI_HEADER_TEXT "VST plugins" "Where your VST3 plugins live"
   nsDialogs::Create 1018
