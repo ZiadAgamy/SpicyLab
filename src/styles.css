@@ -567,7 +567,8 @@ body.track-dragging {
   background: transparent;
   transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
 }
-.trow .ms button.a {
+.trow .ms button.a,
+.trow .ms button.fr {
   width: auto;
   padding: 0 5px;
   font-size: 9px;
@@ -1189,6 +1190,7 @@ body.track-dragging {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 4px;
   margin-top: auto;
   padding-top: 6px;
   border-top: 1px solid var(--line2);
@@ -1878,29 +1880,13 @@ body.track-dragging {
   gap: 6px;
   align-self: flex-start;
 }
-/* The freeze button sits with the channel's other switches. */
-.fr {
-  font-family: var(--mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  padding: 1px 4px;
-  background: transparent;
-  color: var(--txt3);
-  border: 1px solid var(--line);
-  cursor: pointer;
-}
-.fr:hover {
-  color: var(--bone);
-  border-color: var(--txt3);
-}
-.fr.on {
-  color: var(--red);
-  border-color: var(--red);
-}
-
 .fxbtn {
   font-family: var(--mono);
+  /* every button in the strip footer is the same height, so the row lines up */
+  height: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -2932,8 +2918,8 @@ select,
 
 .vstx {
   margin-left: 2px;
-  padding: 1px 4px;
-  font-size: 11px;
+  padding: 1px 5px;
+  font-size: 9.5px;
   line-height: 1;
 }
 .vstx:hover {
