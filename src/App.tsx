@@ -179,6 +179,10 @@ export default function App() {
       return prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
     });
   }, []);
+  /** Select every clip in the arrangement, for Edit > Select all and Ctrl+A. */
+  const selectAllClips = useCallback(() => {
+    setSelectedClips((project?.clips ?? []).map((clip) => clip.id));
+  }, [project]);
   // Bumped when the setup wizard closes, so the browser re-reads which devices
   // and plugins the library step left ticked.
   const [libraryVersion, setLibraryVersion] = useState(0);
@@ -1312,6 +1316,9 @@ export default function App() {
         } else if (key === "v") {
           event.preventDefault();
           pasteClip();
+        } else if (key === "a") {
+          event.preventDefault();
+          selectAllClips();
         }
         return;
       }
@@ -1343,6 +1350,7 @@ export default function App() {
     onStop,
     recording,
     finishRecording,
+    selectAllClips,
     selectedClip,
     transport?.playing,
   ]);
@@ -2182,7 +2190,13 @@ export default function App() {
         { label: "Copy", onSelect: copyClip, disabled: !selectedClip },
         { label: "Paste", onSelect: pasteClip, disabled: !clipboard.current },
         { label: "Delete", onSelect: deleteClip, disabled: !selectedClip, keys: "Del" },
-        { label: "Select all", disabled: true, hint: "Not built yet: multi-clip selection" },
+        {
+          label: "Select all",
+          onSelect: selectAllClips,
+          keys: "Ctrl+A",
+          disabled: !project || project.clips.length === 0,
+          hint: "Every clip in the arrangement",
+        },
       ],
     },
     {
