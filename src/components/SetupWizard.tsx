@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle, Circle, PianoKeys, Plugs, SlidersHorizontal, Waveform } from "@phosphor-icons/react";
 import * as api from "../lib/api";
 import type { TrackKind } from "../lib/types";
@@ -40,6 +40,80 @@ export function savedLibrary(): string[] | null {
 
 export function savedDevices(): string[] | null {
   return readList(DEVICE_KEY);
+}
+
+
+/**
+ * A picker drawn in SpicyLab's own colours. The system's own popup paints its
+ * blue highlight over the list and cannot be recoloured from the page, so the
+ * list is drawn here: dark ground, bone text, the app's red on the chosen row.
+ */
+function SetupPicker({
+  value,
+  options,
+  onChange,
+  title,
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (next: string) => void;
+  title?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: MouseEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    const esc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", away);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  const chosen = options.find((item) => item.value === value);
+
+  return (
+    <div className="setup-picker" ref={box}>
+      <button
+        type="button"
+        className="setup-select"
+        title={title}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span>{chosen ? chosen.label : ""}</span>
+        <i className="setup-caret" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="setup-list" role="listbox">
+          {options.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              role="option"
+              aria-selected={item.value === value}
+              className={`setup-option${item.value === value ? " on" : ""}`}
+              onClick={() => {
+                onChange(item.value);
+                setOpen(false);
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
@@ -174,42 +248,38 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
               </p>
               <div className="setup-grid">
                 <span>Output</span>
-                <select
-                  className="setup-select"
+                <SetupPicker
                   value={outDevice}
-                  onChange={(event) => {
-                    setOutDevice(event.target.value);
+                  title="Which playback device the engine opens"
+                  onChange={(next) => {
+                    setOutDevice(next);
                     setAudioSaved("");
                   }}
-                  title="Which playback device the engine opens"
-                >
-                  <option value="">System default{status ? ` (${status.device})` : ""}</option>
-                  {outputs.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    {
+                      value: "",
+                      label: `System default${status ? ` (${status.device})` : ""}`,
+                    },
+                    ...outputs.map((name) => ({ value: name, label: name })),
+                  ]}
+                />
                 <span>Sample rate</span>
                 <b>{status ? `${status.sample_rate} Hz` : "—"}</b>
                 <span>Channels</span>
                 <b>{status ? `${status.channels}` : "—"}</b>
                 <span>Buffer</span>
-                <select
-                  className="setup-select"
+                <SetupPicker
                   value={String(buffer)}
-                  onChange={(event) => {
-                    setBuffer(Number(event.target.value));
+                  title="Audio block size. Smaller is tighter, larger is safer."
+                  onChange={(next) => {
+                    setBuffer(Number(next));
                     setAudioSaved("");
                   }}
-                  title="Audio block size. Smaller is tighter, larger is safer."
-                >
-                  {[128, 256, 512, 1024, 2048].map((size) => (
-                    <option key={size} value={size}>
-                      {size} frames
-                    </option>
-                  ))}
-                </select>
+                  options={[128, 256, 512, 1024, 2048].map((size) => ({
+                    value: String(size),
+                    label: `${size} frames`,
+                  }))}
+                />
                 <span>Capture</span>
                 <b>Change the microphone in Options → Mic input</b>
               </div>
