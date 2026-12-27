@@ -2700,6 +2700,7 @@ fn pick_device(host: &cpal::Host, want: &str) -> Result<cpal::Device, String> {
 /// Open the ALSA "default" PCM and negotiate hardware parameters. That is what
 /// really connects to the server, so a dead pulse/pipewire socket shows up as a
 /// failure instead of a config that merely parses.
+#[cfg(target_os = "linux")]
 pub fn default_device_probe() -> bool {
     use alsa::pcm::{Access, Format, HwParams, PCM};
     use alsa::{Direction, ValueOr};
@@ -2718,6 +2719,18 @@ pub fn default_device_probe() -> bool {
     let _ = hwp.set_format(Format::FloatLE);
     let _ = hwp.set_access(Access::RWInterleaved);
     pcm.hw_params(&hwp).is_ok()
+}
+
+/// Off Linux there is no ALSA. Ask the audio host (WASAPI on Windows,
+/// CoreAudio on macOS) whether the default output device opens with a config.
+#[cfg(not(target_os = "linux"))]
+pub fn default_device_probe() -> bool {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let host = cpal::default_host();
+    match host.default_output_device() {
+        Some(device) => device.default_output_config().is_ok(),
+        None => false,
+    }
 }
 
 /// Ask a fresh child process whether the system default device works.
