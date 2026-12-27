@@ -48,11 +48,15 @@ pub fn encode_with_meta(
     bitrate_kbps: u32,
     meta: Option<&crate::project::ProjectMeta>,
 ) -> Result<ExportReport, String> {
-    if format == "opus" {
+    if format == "opus" || format == "ogg" {
         // The tags live inside the ogg pages, so they are written with the
         // audio rather than patched in afterwards.
         let comments = meta.map(vorbis_comments).unwrap_or_default();
-        crate::opus_out::write_opus_tagged(rendered, path, bitrate_kbps, &comments)?;
+        if format == "opus" {
+            crate::opus_out::write_opus_tagged(rendered, path, bitrate_kbps, &comments)?;
+        } else {
+            write_ogg_with(rendered, path, bitrate_kbps, &comments)?;
+        }
         let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         return Ok(ExportReport {
             path: path.display().to_string(),
@@ -594,6 +598,16 @@ fn write_m4a(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), 
 
 /// Ogg Vorbis through `vorbis_rs`; `bitrate_kbps` maps to a quality setting.
 fn write_ogg(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), String> {
+    write_ogg_with(rendered, path, bitrate_kbps, &[])
+}
+
+/// Ogg Vorbis, with the project's details in the comment header when given.
+fn write_ogg_with(
+    rendered: &Rendered,
+    path: &Path,
+    bitrate_kbps: u32,
+    comments: &[(String, String)],
+) -> Result<(), String> {
     use std::num::{NonZeroU8, NonZeroU32};
     use vorbis_rs::{VorbisBitrateManagementStrategy, VorbisEncoderBuilder};
     if let Some(parent) = path.parent() {
@@ -617,6 +631,11 @@ fn write_ogg(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), 
     builder.bitrate_management_strategy(VorbisBitrateManagementStrategy::QualityVbr {
         target_quality: quality,
     });
+    if !comments.is_empty() {
+        builder
+            .comment_tags(comments.iter().map(|(key, value)| (key.as_str(), value.as_str())))
+            .map_err(|e| format!("vorbis comments: {e}"))?;
+    }
     let mut encoder = builder.build().map_err(|e| format!("vorbis build: {e}"))?;
     let frames = rendered.samples.len() / 2;
     let mut left = Vec::with_capacity(frames);
