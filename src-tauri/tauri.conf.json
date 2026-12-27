@@ -51,6 +51,11 @@
         "mimeType": "application/x-spicylab-project",
         "role": "Editor"
       }
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "installer/pepperbox.ico"
+      }
+    }
   }
 }
