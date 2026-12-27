@@ -94,7 +94,7 @@ export default function Transport({ transport, meterDb, onPlay, onStop, onTempo 
               e.currentTarget.blur();
             }
           }}
-          title="Project tempo in BPM (20–300)"
+          title="Tempo at the playhead (20–300). With the playhead on a tempo change this sets that change; before the first change it sets the tempo the project starts at."
         />
         <span className="tempo-label">BPM</span>
       </div>

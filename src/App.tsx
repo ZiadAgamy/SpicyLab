@@ -304,6 +304,7 @@ export default function App() {
 
   const noticeTimer = useRef<number | null>(null);
   const projectRef = useRef<Project | null>(null);
+  const transportRef = useRef<TransportState | null>(null);
   const meterRef = useRef(-60);
 
   // The bottom line doubles as a hint bar: whatever control the pointer is on
@@ -959,11 +960,30 @@ export default function App() {
     });
   }, [mutate]);
 
+  // The playhead follows the engine, and the tempo field has to read it from
+  // inside a callback, so it is kept in a ref as well as in state.
+  useEffect(() => {
+    transportRef.current = transport;
+  }, [transport]);
+
   const onTempo = useCallback(
     async (bpm: number) => {
       try {
         setTransport(await api.setTempo(bpm));
-        mutate((p) => ({ ...p, tempo: bpm }));
+        // Typing a tempo edits the change the playhead is inside, when there is
+        // one; before the first change it sets the tempo the project starts at.
+        const beat = transportRef.current?.beats ?? 0;
+        mutate((p) => {
+          const changes = p.tempo_changes ?? [];
+          let index = -1;
+          changes.forEach((change, at) => {
+            if (change.beat <= beat + 0.001) index = at;
+          });
+          if (index < 0) return { ...p, tempo: bpm };
+          const next = changes.slice();
+          next[index] = { ...next[index], bpm };
+          return { ...p, tempo_changes: next };
+        });
       } catch (e) {
         setError(String(e));
       }
