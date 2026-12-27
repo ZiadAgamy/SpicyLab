@@ -54,7 +54,9 @@
     ],
     "windows": {
       "nsis": {
-        "installerIcon": "installer/pepperbox.ico"
+        "installerIcon": "installer/pepperbox.ico",
+        "template": "installer/installer.nsi",
+        "sidebarImage": "installer/sidebar.bmp"
       }
     }
   }
