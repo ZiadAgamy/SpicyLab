@@ -1156,6 +1156,18 @@ impl EngineHandle {
             self.stage(project)?;
         }
         let snapshot = self.shared.snapshot.lock().unwrap().clone();
+        if std::env::var("SPICYLAB_DEBUG").is_ok() {
+            for plan in snapshot.tracks.iter() {
+                eprintln!(
+                    "debug: track {} notes {} clips {} first {:?} last {:?}",
+                    plan.id,
+                    plan.notes.len(),
+                    plan.clips.len(),
+                    plan.notes.first().map(|n| (n.start_beat, n.end_beat, n.note)),
+                    plan.notes.last().map(|n| (n.start_beat, n.end_beat, n.note)),
+                );
+            }
+        }
         let sr = self.status.sample_rate;
         let sr_f = sr as f32;
         let bpm = project.tempo.max(1.0);
@@ -2351,28 +2363,55 @@ fn mix_tracks(
                     }
                 }
                 if playing {
+                    // One switch per pitch, decided once per sample. Walking the
+                    // notes one by one turns a pitch off again as soon as a later
+                    // note of the same pitch is not the one sounding, which is
+                    // why only the last clip of a track used to come out.
+                    let mut pitch_used: Vec<usize> =
+                        plan.notes.iter().map(|note| note.note as usize).collect();
+                    pitch_used.sort_unstable();
+                    pitch_used.dedup();
+                    let mut held_now = [false; 128];
                     for (index, sample) in mono.iter_mut().enumerate() {
                         let beat = beat_at_frame(base + index as u64);
+                        for slot in pitch_used.iter() {
+                            held_now[*slot] = false;
+                        }
                         for note in &plan.notes {
-                            let held = beat >= note.start_beat && beat < note.end_beat;
-                            let slot = note.note as usize;
-                            if held != dsp.gate[slot] {
-                                dsp.gate[slot] = held;
-                                if held {
-                                    let freq =
-                                        440.0 * 2f32.powf((note.note as f32 - 69.0) / 12.0);
-                                    dsp.note_on(note.note, freq, note.vel);
-                                } else {
-                                    dsp.note_off(note.note);
-                                }
-                                if let Some(slot) = &vst_slot {
-                                    if let Ok(mut inst) = slot.try_lock() {
-                                        if inst.info.instrument {
-                                            if held {
-                                                inst.note_on(note.note, 100);
-                                            } else {
-                                                inst.note_off(note.note);
-                                            }
+                            if beat >= note.start_beat && beat < note.end_beat {
+                                held_now[note.note as usize] = true;
+                            }
+                        }
+                        for pitch in pitch_used.iter() {
+                            let held = held_now[*pitch];
+                            if held == dsp.gate[*pitch] {
+                                continue;
+                            }
+                            dsp.gate[*pitch] = held;
+                            let note = *pitch as u8;
+                            if held {
+                                let vel = plan
+                                    .notes
+                                    .iter()
+                                    .find(|item| {
+                                        item.note as usize == *pitch
+                                            && beat >= item.start_beat
+                                            && beat < item.end_beat
+                                    })
+                                    .map(|item| item.vel)
+                                    .unwrap_or(0.8);
+                                let freq = 440.0 * 2f32.powf((note as f32 - 69.0) / 12.0);
+                                dsp.note_on(note, freq, vel);
+                            } else {
+                                dsp.note_off(note);
+                            }
+                            if let Some(inst_slot) = &vst_slot {
+                                if let Ok(mut inst) = inst_slot.try_lock() {
+                                    if inst.info.instrument {
+                                        if held {
+                                            inst.note_on(note, 100);
+                                        } else {
+                                            inst.note_off(note);
                                         }
                                     }
                                 }
