@@ -22,6 +22,8 @@ type Props = {
   onAutomation: (id: string) => void;
   /** Open this track's effects. */
   onFx: (id: string) => void;
+  /** Freeze this channel, or unfreeze it. */
+  onFreeze: (id: string) => void;
   onAdd: (kind: TrackKind) => void;
   onTrackMenu: (trackId: string, x: number, y: number) => void;
 };
@@ -40,6 +42,7 @@ export default function TrackHeaders({
   onArm,
   onAutomation,
   onFx,
+  onFreeze,
   onTrackMenu,
 }: Props) {
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -193,6 +196,21 @@ export default function TrackHeaders({
                 aria-label="Automation lane"
               >
                 AUTO
+              </button>
+              <button
+                className={`fr${track.frozen ? " on" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFreeze(track.id);
+                }}
+                title={
+                  track.frozen
+                    ? "Frozen: this channel plays a render of itself. Press to put the clips back"
+                    : "Freeze this channel: render it and play the render"
+                }
+                aria-label="Freeze"
+              >
+                FRZ
               </button>
               <button
                 className={`fx${track.fx.length > 0 ? " on" : ""}`}

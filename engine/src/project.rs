@@ -247,6 +247,13 @@ pub struct Track {
     /// Extra feeds into other buses, on top of the main output.
     #[serde(default)]
     pub sends: Vec<Send>,
+    /// Set while the channel is frozen: a render of it plays in place of its
+    /// clips, so its instrument and effects stop costing anything.
+    #[serde(default)]
+    pub frozen: bool,
+    /// The clips taken off the channel when it was frozen, put back on unfreeze.
+    #[serde(default)]
+    pub frozen_clips: Vec<Clip>,
 }
 
 /// One extra feed from a channel into a bus, at its own level.
@@ -287,6 +294,8 @@ impl Default for Track {
             bus: false,
             output: None,
             sends: Vec::new(),
+            frozen: false,
+            frozen_clips: Vec::new(),
         }
     }
 }

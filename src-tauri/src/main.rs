@@ -679,6 +679,75 @@ fn pick_export_path(window: tauri::WebviewWindow, format: String) -> Result<Opti
 }
 
 /// Render the project offline and write it in the chosen format.
+/// Freeze a channel: render it on its own and play that render in place of its
+/// clips, so its instrument and effects stop costing anything while the mix
+/// sounds the same. Freezing the same channel again puts its clips back.
+#[tauri::command]
+fn track_freeze(track_id: String, state: State<'_, AppState>) -> Result<Project, String> {
+    let engine = state.engine()?;
+    let mut project = engine.load_project()?;
+    let index = project
+        .tracks
+        .iter()
+        .position(|track| track.id == track_id)
+        .ok_or_else(|| "that channel is not in this project".to_string())?;
+
+    if project.tracks[index].frozen {
+        let back = project.tracks[index].frozen_clips.clone();
+        project
+            .clips
+            .retain(|clip| !(clip.track_id == track_id && clip.name == "Frozen"));
+        project.clips.extend(back);
+        project.tracks[index].frozen = false;
+        project.tracks[index].frozen_clips.clear();
+        let path = engine.project_path().display().to_string();
+        let saved = engine.save_as(&path, project)?;
+        return Ok(saved);
+    }
+
+    let end = project
+        .clips
+        .iter()
+        .filter(|clip| clip.track_id == track_id)
+        .map(|clip| clip.start_beat + clip.duration_sec * project.tempo / 60.0)
+        .fold(0.0f64, f64::max);
+    if end <= 0.0 {
+        return Err("Nothing to freeze: this channel has no clips on the timeline.".to_string());
+    }
+    let rendered = engine.render_stem(&project, &track_id, end)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let temp = std::env::temp_dir().join(format!("spicylab-freeze-{stamp}.wav"));
+    spicylab_engine::export::encode(&rendered, &temp, "wav", 32, 0)?;
+    let asset = engine.import_audio(&temp.display().to_string())?;
+    let _ = std::fs::remove_file(&temp);
+
+    let taken: Vec<Clip> = project
+        .clips
+        .iter()
+        .filter(|clip| clip.track_id == track_id)
+        .cloned()
+        .collect();
+    project.clips.retain(|clip| clip.track_id != track_id);
+    project.media.push(asset.clone());
+    project.clips.push(Clip {
+        id: format!("clip-frozen-{stamp}"),
+        track_id: track_id.clone(),
+        media_id: asset.id.clone(),
+        name: "Frozen".to_string(),
+        start_beat: 0.0,
+        duration_sec: rendered.seconds,
+        ..Default::default()
+    });
+    project.tracks[index].frozen = true;
+    project.tracks[index].frozen_clips = taken;
+    let path = engine.project_path().display().to_string();
+    let saved = engine.save_as(&path, project)?;
+    Ok(saved)
+}
+
 #[tauri::command]
 fn export_audio(
     path: String,
@@ -928,6 +997,8 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
             bus: false,
             output: None,
             sends: Vec::new(),
+            frozen: false,
+            frozen_clips: Vec::new(),
         });
     }
     let track_id = project
@@ -1180,6 +1251,7 @@ fn main() {
             pick_audio_file,
             pick_export_path,
             export_audio,
+            track_freeze,
             export_stems,
             mixer_state,
             vst_scan,

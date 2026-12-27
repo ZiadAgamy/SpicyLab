@@ -65,6 +65,10 @@ export type Track = {
   output?: string | null;
   /** Extra feeds into other buses, on top of the main output. */
   sends?: Send[];
+  /** Set while the channel plays a render of itself instead of its clips. */
+  frozen?: boolean;
+  /** The clips taken off the channel when it was frozen. */
+  frozen_clips?: Clip[];
   color: string;
   muted: boolean;
   solo: boolean;

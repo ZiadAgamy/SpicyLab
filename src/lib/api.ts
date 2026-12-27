@@ -41,6 +41,9 @@ export const setTestTone = (on: boolean) => invoke<TransportState>("set_test_ton
 export const setMetronome = (on: boolean) => invoke<TransportState>("set_metronome", { on });
 
 export const projectLoad = () => invoke<Project>("project_load");
+/** Freeze a channel, or unfreeze it if it already is. Returns the project. */
+export const trackFreeze = (trackId: string) =>
+  invoke<Project>("track_freeze", { trackId });
 /** The dock tab named on the command line, for layout proofs. */
 export const launchTab = () => invoke<string | null>("launch_tab");
 /** True when the app was started with --export, for proofs. */

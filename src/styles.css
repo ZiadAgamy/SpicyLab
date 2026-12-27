@@ -1878,6 +1878,27 @@ body.track-dragging {
   gap: 6px;
   align-self: flex-start;
 }
+/* The freeze button sits with the channel's other switches. */
+.fr {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 4px;
+  background: transparent;
+  color: var(--txt3);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.fr:hover {
+  color: var(--bone);
+  border-color: var(--txt3);
+}
+.fr.on {
+  color: var(--red);
+  border-color: var(--red);
+}
+
 .fxbtn {
   font-family: var(--mono);
   font-size: 9.5px;

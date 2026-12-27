@@ -267,6 +267,9 @@ struct TrackPlan {
     /// An effect knob this channel's lane is driving: which effect, which knob,
     /// and the points, sorted by beat.
     fx_lane: Option<(String, String, Vec<(f64, f32)>)>,
+    /// A frozen channel already has its instrument and effects baked into the
+    /// render that plays in its place, so neither runs again here.
+    frozen: bool,
 }
 
 struct Snapshot {
@@ -1859,6 +1862,7 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
             .iter()
             .map(|send| (send.to.clone(), send.level.clamp(0.0, 1.0)))
             .collect(),
+        frozen: track.frozen,
         fx_lane: {
             // An effect knob is automated by naming it "fx:<effect>:<knob>".
             let param = track.auto_param.clone();
@@ -2286,13 +2290,16 @@ fn mix_tracks(
     let _ = frames;
             // One stereo scratch pair for channels that route somewhere, and
             // one accumulator per bus. Both are made once per block.
-            let mut tmp_l = vec![0.0f32; frames];
-            let mut tmp_r = vec![0.0f32; frames];
+            // Sized to the scratch buffer, not to this block: an offline render
+            // hands over a full block and then plays only part of it.
+            let span = mono.len();
+            let mut tmp_l = vec![0.0f32; span];
+            let mut tmp_r = vec![0.0f32; span];
             let mut bus_l: HashMap<String, Vec<f32>> = HashMap::new();
             let mut bus_r: HashMap<String, Vec<f32>> = HashMap::new();
             for plan in snapshot.tracks.iter().filter(|plan| plan.bus) {
-                bus_l.insert(plan.id.clone(), vec![0.0f32; frames]);
-                bus_r.insert(plan.id.clone(), vec![0.0f32; frames]);
+                bus_l.insert(plan.id.clone(), vec![0.0f32; span]);
+                bus_r.insert(plan.id.clone(), vec![0.0f32; span]);
             }
             for plan in &snapshot.tracks {
                 let dsp = dsp_map
@@ -2493,8 +2500,8 @@ fn mix_tracks(
                     }
                 }
 
-                // 3. the channel's effect chain. A knob the lane drives is set
-                // once per block, which is how the chain already tracks change.
+                // 3. the channel's effect chain. A frozen channel skips it: the
+                // render that plays in its place already went through it.
                 let fx_set = match &plan.fx_lane {
                     Some((kind, knob, lane)) => {
                         let beat = anchor_beats + base as f64 / sr as f64 / sec_per_beat;
@@ -2507,16 +2514,20 @@ fn mix_tracks(
                     }
                     None => plan.fx,
                 };
-                for sample in mono.iter_mut() {
-                    *sample = dsp.fx.process(*sample, &fx_set);
+                if !plan.frozen {
+                    for sample in mono.iter_mut() {
+                        *sample = dsp.fx.process(*sample, &fx_set);
+                    }
                 }
 
                 // 4. the channel's VST3 plugin, when one is loaded. An
                 // instrument adds its own sound; an effect replaces the signal.
-                if let Some(slot) = &vst_slot {
-                    if let Ok(mut inst) = slot.try_lock() {
-                        let instrument = inst.info.instrument;
-                        inst.process_mono(&mut mono[..frames], instrument);
+                if !plan.frozen {
+                    if let Some(slot) = &vst_slot {
+                        if let Ok(mut inst) = slot.try_lock() {
+                            let instrument = inst.info.instrument;
+                            inst.process_mono(&mut mono[..frames], instrument);
+                        }
                     }
                 }
 
@@ -2575,7 +2586,7 @@ fn mix_tracks(
                                 if let (Some(bl), Some(br)) =
                                     (bus_l.get_mut(&id), bus_r.get_mut(&id))
                                 {
-                                    for index in 0..frames {
+                                    for index in 0..span.min(bl.len()).min(br.len()) {
                                         bl[index] += tmp_l[index] * level;
                                         br[index] += tmp_r[index] * level;
                                     }
@@ -2584,7 +2595,7 @@ fn mix_tracks(
                             // The master, or an output naming a channel that is
                             // no longer there, lands on the master.
                             _ => {
-                                for index in 0..frames {
+                                for index in 0..span {
                                     left[index] += tmp_l[index] * level;
                                     right[index] += tmp_r[index] * level;
                                 }

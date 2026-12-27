@@ -1057,6 +1057,14 @@ export default function App() {
     [mutate]
   );
 
+  /** Freeze a channel, or put its clips back. The engine hands the project back. */
+  const freezeTrack = useCallback((id: string) => {
+    void api
+      .trackFreeze(id)
+      .then((next) => setProject(next))
+      .catch(() => undefined);
+  }, []);
+
   /** Send a channel into a bus, or back to the master with null. */
   const routeTrack = useCallback(
     (id: string, output: string | null) => {
@@ -2562,6 +2570,7 @@ export default function App() {
           }}
           onArm={(id) => setArmed((current) => (current === id ? null : id))}
           onFx={(id) => setFxTarget(id)}
+          onFreeze={freezeTrack}
           onAdd={addTrack}
           onTrackMenu={openTrackMenu}
         />
