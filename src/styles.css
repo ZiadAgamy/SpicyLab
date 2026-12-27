@@ -795,8 +795,7 @@ body.track-dragging {
 .playhead {
   position: absolute;
   top: 0;
-  bottom: auto;
-  height: 100%;
+  bottom: 0;
   width: 2px;
   background: var(--red);
   opacity: 0.9;
