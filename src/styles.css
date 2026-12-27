@@ -3010,14 +3010,36 @@ select,
   color: #1a1918;
 }
 .setup-select {
-  background: #1b1a18;
+  /* The native widget ignores the dark palette on some builds and paints a
+     pale field under pale text, so the box is drawn here instead: dark ground,
+     bone text, and a small caret of our own. color-scheme keeps the open list
+     dark on the platforms that follow it. */
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: dark;
+  background-color: #1b1a18;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M0 0h9L4.5 6z' fill='%23a09a90'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 9px 6px;
   color: var(--bone);
   border: 1px solid #3a3733;
   border-radius: 4px;
-  padding: 3px 6px;
+  padding: 4px 24px 4px 8px;
   font: inherit;
   font-size: 12px;
   min-width: 220px;
+  cursor: pointer;
+}
+
+.setup-select:focus {
+  outline: none;
+  border-color: var(--red);
+}
+
+.setup-select option {
+  background-color: #1b1a18;
+  color: var(--bone);
 }
 
 .setup-note {
