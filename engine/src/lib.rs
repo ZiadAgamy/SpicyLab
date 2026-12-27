@@ -1159,10 +1159,11 @@ impl EngineHandle {
         if std::env::var("SPICYLAB_DEBUG").is_ok() {
             for plan in snapshot.tracks.iter() {
                 eprintln!(
-                    "debug: track {} notes {} clips {} first {:?} last {:?}",
+                    "debug: track {} notes {} clips {} fx_lane {} first {:?} last {:?}",
                     plan.id,
                     plan.notes.len(),
                     plan.clips.len(),
+                    plan.fx_lane.is_some(),
                     plan.notes.first().map(|n| (n.start_beat, n.end_beat, n.note)),
                     plan.notes.last().map(|n| (n.start_beat, n.end_beat, n.note)),
                 );
@@ -2563,6 +2564,12 @@ fn mix_tracks(
                 let fx_set = match &plan.fx_lane {
                     Some((kind, knob, lane)) => {
                         let beat = beat_at_frame(base);
+                        if std::env::var("SPICYLAB_DEBUG").is_ok() && base % 22050 < 512 {
+                            eprintln!(
+                                "debug fx: base {base} beat {beat:.3} value {:?} knob {kind}:{knob}",
+                                lane_value(lane, beat)
+                            );
+                        }
                         match lane_value(lane, beat)
                             .and_then(|value| fx::with_knob(&plan.fx, kind, knob, value))
                         {
