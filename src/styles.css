@@ -3766,6 +3766,9 @@ select,
   position: relative;
   flex: 0 0 auto;
   min-height: 0;
+  /* The playhead runs the full height of the arrangement, behind the panel:
+     the panel is drawn above it so the line never crosses the mixer controls. */
+  z-index: 7;
 }
 .dock-wrap .dock {
   flex: 0 0 auto;
