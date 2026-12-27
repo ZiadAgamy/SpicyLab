@@ -1341,6 +1341,13 @@ body.track-dragging {
 .key.white:active {
   background: var(--bone);
 }
+.key.held {
+  background: var(--red);
+  color: var(--bone);
+}
+.key.black.held {
+  background: var(--red);
+}
 .key.black:active {
   background: var(--red);
   color: #fff;

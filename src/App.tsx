@@ -193,6 +193,9 @@ export default function App() {
   };
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<string | null>(null);
+  // Notes held down on the computer keyboard, so the on-screen keys light up
+  // while they sound.
+  const [heldNotes, setHeldNotes] = useState<number[]>([]);
   const [pxPerBeat, setPxPerBeat] = useState(16);
   // The Options popup. It previews on the live window while it is open, so a
   // snapshot of what was in use is kept to put back on Cancel; Apply keeps it.
@@ -741,6 +744,52 @@ export default function App() {
   const noteOff = useCallback((trackId: string, note: number) => {
     void api.noteOff(trackId, note).catch(() => undefined);
   }, []);
+
+  // The computer keyboard plays the selected instrument while the instrument
+  // dock is open: the QWERTY row is one octave from C, and a held key keeps
+  // its note on until it comes back up.
+  useEffect(() => {
+    if (dockTab !== "keys") return;
+    const KEYS: Record<string, number> = {
+      a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12,
+    };
+    const track = project?.tracks.find(
+      (item) => item.id === selectedTrack && item.kind === "instrument"
+    );
+    if (!track) return;
+    const base = 48 + (track.synth?.octave ?? 0) * 12;
+    const noteFor = (key: string) => {
+      const offset = KEYS[key.toLowerCase()];
+      return offset === undefined ? null : Math.min(127, Math.max(0, base + offset));
+    };
+    const down = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const note = noteFor(event.key);
+      if (note === null || event.repeat) return;
+      event.preventDefault();
+      setHeldNotes((prev) => (prev.includes(note) ? prev : [...prev, note]));
+      noteOn(track.id, note);
+    };
+    const up = (event: KeyboardEvent) => {
+      const note = noteFor(event.key);
+      if (note === null) return;
+      setHeldNotes((prev) => prev.filter((item) => item !== note));
+      noteOff(track.id, note);
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, [dockTab, project?.tracks, selectedTrack, noteOn, noteOff]);
 
   const runExport = useCallback(
     async (format: string, bitDepth: number, bitrateKbps: number, stems: boolean) => {
@@ -2500,6 +2549,7 @@ export default function App() {
         onLoadSample={loadSample}
         onNoteOn={noteOn}
         onNoteOff={noteOff}
+        heldNotes={heldNotes}
       />
       <StatusBar
         metronome={metronome}

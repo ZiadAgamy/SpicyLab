@@ -33,6 +33,8 @@ type Props = {
   onToggleOpen: () => void;
   /** The MIDI clip the piano roll is editing, when one is selected. */
   pianoClip: Clip | null;
+  /** Notes sounding from the computer keyboard, drawn lit on the keys. */
+  heldNotes: number[];
   pianoTrack: Track | null;
   playheadBeat: number;
   pxPerBeat: number;
@@ -134,6 +136,7 @@ export default function Mixer({
   open,
   onToggleOpen,
   pianoClip,
+  heldNotes,
   pianoTrack,
   playheadBeat,
   pxPerBeat,
@@ -307,7 +310,9 @@ export default function Mixer({
                 return (
                   <button
                     key={index}
-                    className={`key ${black ? "black" : "white"}`}
+                    className={`key ${black ? "black" : "white"}${
+                      heldNotes.includes(note) ? " held" : ""
+                    }`}
                     style={{
                       left: `${left}%`,
                       width: `${black ? whiteWidth * 0.62 : whiteWidth}%`,
