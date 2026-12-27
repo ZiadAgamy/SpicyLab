@@ -4165,11 +4165,22 @@ select,
 
 .browser-scan {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--line2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.browser-scan::-webkit-scrollbar {
+  display: none;
+}
+.browser-scan > * {
+  flex: 0 0 auto;
+}
+.browser-scan button {
+  white-space: nowrap;
 }
 
 .scan-folder {
