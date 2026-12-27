@@ -71,6 +71,7 @@ pub fn encode_with_meta(
             "wav" => tag_wav(path, meta)?,
             "mp3" => tag_mp3(path, meta)?,
             "flac" => tag_flac(path, meta)?,
+            "m4a" => tag_m4a(path, meta)?,
             _ => {}
         }
     }
@@ -296,6 +297,118 @@ fn tag_flac(path: &Path, meta: &crate::project::ProjectMeta) -> Result<(), Strin
         out.extend_from_slice(body);
     }
     out.extend_from_slice(audio);
+    std::fs::write(path, &out).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// One mp4 atom: a size, a four-letter name, and the body.
+fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(body.len() + 8);
+    out.extend_from_slice(&((body.len() + 8) as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(body);
+    out
+}
+
+/// A metadata value: the type is in the flags word (1 = text, 13 = jpeg,
+/// 14 = png), then a zero locale, then the value itself.
+fn data_atom(kind_flags: u32, payload: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(payload.len() + 8);
+    body.extend_from_slice(&kind_flags.to_be_bytes());
+    body.extend_from_slice(&0u32.to_be_bytes());
+    body.extend_from_slice(payload);
+    atom(b"data", &body)
+}
+
+fn text_item(kind: &[u8; 4], text: &str) -> Vec<u8> {
+    atom(kind, &data_atom(1, text.as_bytes()))
+}
+
+fn cover_item(cover: &str) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(cover).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let lower = cover.to_ascii_lowercase();
+    let kind_flags = if lower.ends_with(".png") { 14 } else { 13 };
+    Some(atom(b"covr", &data_atom(kind_flags, &bytes)))
+}
+
+/// Put the details in an m4a as the iTunes-style atoms players read: a udta
+/// box holding meta/ilst with the name, artist, album, genre and cover. The
+/// moov box is rebuilt with the new size; the audio in mdat does not move, so
+/// the chunk offsets stay right.
+fn tag_m4a(path: &Path, meta: &crate::project::ProjectMeta) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut pos = 0usize;
+    let mut moov: Option<(usize, usize)> = None;
+    let mut mdat_end = 0usize;
+    while pos + 8 <= bytes.len() {
+        let size = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        if size < 8 || pos + size > bytes.len() {
+            break;
+        }
+        if kind == b"moov" {
+            moov = Some((pos, size));
+        }
+        if kind == b"mdat" {
+            mdat_end = pos + size;
+        }
+        pos += size;
+    }
+    let (start, size) = moov.ok_or_else(|| format!("{} has no moov box", path.display()))?;
+    let body = &bytes[start + 8..start + size];
+    if body.windows(4).any(|w| w == b"udta") {
+        return Ok(()); // already carries a user data box
+    }
+    if start < mdat_end {
+        return Err(format!(
+            "{} keeps its moov before the audio, which would need the chunk offsets moved",
+            path.display()
+        ));
+    }
+
+    let mut items = Vec::new();
+    let mut push = |kind: &[u8; 4], value: &str| {
+        let text = value.trim();
+        if !text.is_empty() {
+            items.extend_from_slice(&text_item(kind, text));
+        }
+    };
+    push(b"\xa9nam", &meta.title);
+    push(b"\xa9ART", &meta.artist);
+    push(b"\xa9alb", &meta.album);
+    push(b"\xa9gen", &meta.genre);
+    if let Some(cover) = cover_item(&meta.cover) {
+        items.extend_from_slice(&cover);
+    }
+    if items.is_empty() {
+        return Ok(());
+    }
+
+    let ilst = atom(b"ilst", &items);
+    let mut handler = Vec::new();
+    handler.extend_from_slice(&[0, 0, 0, 0]); // version and flags
+    handler.extend_from_slice(&0u32.to_be_bytes()); // predefined
+    handler.extend_from_slice(b"mdir"); // this is metadata
+    handler.extend_from_slice(b"appl"); // written by an application
+    handler.extend_from_slice(&[0u8; 12]); // reserved
+    handler.push(0); // empty name
+    let mut meta_body = vec![0, 0, 0, 0]; // version and flags
+    meta_body.extend_from_slice(&atom(b"hdlr", &handler));
+    meta_body.extend_from_slice(&ilst);
+    let udta = atom(b"udta", &atom(b"meta", &meta_body));
+
+    let mut out = Vec::with_capacity(bytes.len() + udta.len());
+    // Everything before the moov box is copied as it is, then the moov with its
+    // new size and the user data box at the end of it.
+    out.extend_from_slice(&bytes[..start]);
+    out.extend_from_slice(&((size + udta.len()) as u32).to_be_bytes());
+    out.extend_from_slice(b"moov");
+    out.extend_from_slice(body);
+    out.extend_from_slice(&udta);
+    out.extend_from_slice(&bytes[start + size..]);
     std::fs::write(path, &out).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
