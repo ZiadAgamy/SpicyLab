@@ -59,8 +59,16 @@ import StatusBar from "./components/StatusBar";
 function makeTrack(kind: TrackKind, index: number): Track {
   return {
     id: newId("track"),
-    name: kind === "audio" ? `Audio ${index + 1}` : `Instrument ${index + 1}`,
+    name:
+      kind === "bus"
+        ? `Bus ${index + 1}`
+        : kind === "audio"
+          ? `Audio ${index + 1}`
+          : `Instrument ${index + 1}`,
     kind,
+    bus: kind === "bus",
+    output: null,
+    sends: [],
     color: TRACK_COLORS[index % TRACK_COLORS.length],
     muted: false,
     solo: false,
@@ -1045,6 +1053,38 @@ export default function App() {
         setSelectedTrack(track.id);
         return { ...p, tracks: [...p.tracks, track] };
       });
+    },
+    [mutate]
+  );
+
+  /** Send a channel into a bus, or back to the master with null. */
+  const routeTrack = useCallback(
+    (id: string, output: string | null) => {
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((track) => (track.id === id ? { ...track, output } : track)),
+      }));
+    },
+    [mutate]
+  );
+
+  /** Add or remove a send from a channel into a bus. */
+  const toggleSend = useCallback(
+    (id: string, to: string) => {
+      mutate((p) => ({
+        ...p,
+        tracks: p.tracks.map((track) => {
+          if (track.id !== id) return track;
+          const sends = track.sends ?? [];
+          const has = sends.some((send) => send.to === to);
+          return {
+            ...track,
+            sends: has
+              ? sends.filter((send) => send.to !== to)
+              : [...sends, { to, level: 0.5 }],
+          };
+        }),
+      }));
     },
     [mutate]
   );
@@ -2573,6 +2613,8 @@ export default function App() {
         tab={dockTab}
         open={dockOpen}
         onToggleOpen={() => setDockOpen((value) => !value)}
+        onRoute={routeTrack}
+        onSend={toggleSend}
         onTab={openDock}
         pianoClip={pianoClip}
         pianoTrack={pianoTrack}

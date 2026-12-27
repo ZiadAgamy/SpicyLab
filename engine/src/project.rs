@@ -237,6 +237,30 @@ pub struct Track {
     /// A VST3 plugin on this channel, when one is loaded.
     #[serde(default)]
     pub vst: Option<VstRef>,
+    /// Some when this channel is a bus: it has no clips of its own and sums
+    /// whatever plays into it.
+    #[serde(default)]
+    pub bus: bool,
+    /// The bus this channel plays into; absent means the master.
+    #[serde(default)]
+    pub output: Option<String>,
+    /// Extra feeds into other buses, on top of the main output.
+    #[serde(default)]
+    pub sends: Vec<Send>,
+}
+
+/// One extra feed from a channel into a bus, at its own level.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Send {
+    /// The bus track this send plays into.
+    pub to: String,
+    /// 0..1, applied on top of the channel's own fader.
+    #[serde(default = "default_send_level")]
+    pub level: f32,
+}
+
+fn default_send_level() -> f32 {
+    1.0
 }
 
 impl Default for Track {
@@ -260,6 +284,9 @@ impl Default for Track {
             show_automation: false,
             auto_param: default_auto_param(),
             vst: None,
+            bus: false,
+            output: None,
+            sends: Vec::new(),
         }
     }
 }

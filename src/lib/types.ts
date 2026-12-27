@@ -1,4 +1,4 @@
-export type TrackKind = "audio" | "instrument";
+export type TrackKind = "audio" | "instrument" | "bus";
 
 export type FilterSettings = {
   enabled: boolean;
@@ -59,6 +59,12 @@ export type Track = {
   id: string;
   name: string;
   kind: TrackKind;
+  /** True when this channel is a bus: it sums what plays into it. */
+  bus?: boolean;
+  /** The bus this channel plays into; absent or null is the master. */
+  output?: string | null;
+  /** Extra feeds into other buses, on top of the main output. */
+  sends?: Send[];
   color: string;
   muted: boolean;
   solo: boolean;
@@ -305,3 +311,6 @@ export function formatBeats(beats: number, timeSig?: [number, number]): string {
   const beatsOut = Math.min(beat, num);
   return `${String(bars).padStart(3, "0")}.${beatsOut}.${String(tick).padStart(3, "0")}`;
 }
+
+/** One extra feed from a channel into a bus, at its own level. */
+export type Send = { to: string; level: number };

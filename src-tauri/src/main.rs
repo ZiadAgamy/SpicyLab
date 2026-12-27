@@ -925,6 +925,9 @@ fn import_from_args(engine: &EngineHandle, path: &str) {
             show_automation: false,
             auto_param: "gain".to_string(),
             vst: None,
+            bus: false,
+            output: None,
+            sends: Vec::new(),
         });
     }
     let track_id = project

@@ -52,6 +52,14 @@ export default function Toolbar({
         <Plus size={11} weight={STEP_WEIGHT} />
         <span>MIDI</span>
       </button>
+      <button
+        className="abtn"
+        onClick={() => onAddTrack("bus")}
+        title="Add a bus: channels play into it and it feeds the master"
+      >
+        <Plus size={11} weight={STEP_WEIGHT} />
+        <span>BUS</span>
+      </button>
       <span className="grow" />
       <button
         className="abtn"

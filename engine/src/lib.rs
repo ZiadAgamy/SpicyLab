@@ -258,6 +258,12 @@ struct TrackPlan {
     sample: Option<SamplePlan>,
     clips: Vec<PlayClip>,
     notes: Vec<PlayNote>,
+    /// Some when this channel is a bus: it sums what plays into it.
+    bus: bool,
+    /// The bus this channel plays into; None is the master.
+    output: Option<String>,
+    /// Extra feeds into other buses, on top of the main output.
+    sends: Vec<(String, f32)>,
 }
 
 struct Snapshot {
@@ -1672,7 +1678,15 @@ impl EngineHandle {
 }
 
 fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPlan {
-    let audible = if any_solo { track.solo } else { !track.muted };
+    // A bus is never silenced by another channel's solo: the soloed channel
+    // still has to reach the master through it.
+    let audible = if track.bus {
+        !track.muted
+    } else if any_solo {
+        track.solo
+    } else {
+        !track.muted
+    };
     let clips = if audible {
         project
             .clips
@@ -1835,6 +1849,13 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
         pan_lane: lane("pan"),
         attack_lane: lane("attack"),
         release_lane: lane("release"),
+        bus: track.bus,
+        output: track.output.clone(),
+        sends: track
+            .sends
+            .iter()
+            .map(|send| (send.to.clone(), send.level.clamp(0.0, 1.0)))
+            .collect(),
     }
 }
 
@@ -2240,6 +2261,16 @@ fn mix_tracks(
     right: &mut Vec<f32>,
 ) {
     let _ = frames;
+            // One stereo scratch pair for channels that route somewhere, and
+            // one accumulator per bus. Both are made once per block.
+            let mut tmp_l = vec![0.0f32; frames];
+            let mut tmp_r = vec![0.0f32; frames];
+            let mut bus_l: HashMap<String, Vec<f32>> = HashMap::new();
+            let mut bus_r: HashMap<String, Vec<f32>> = HashMap::new();
+            for plan in snapshot.tracks.iter().filter(|plan| plan.bus) {
+                bus_l.insert(plan.id.clone(), vec![0.0f32; frames]);
+                bus_r.insert(plan.id.clone(), vec![0.0f32; frames]);
+            }
             for plan in &snapshot.tracks {
                 let dsp = dsp_map
                     .entry(plan.id.clone())
@@ -2459,10 +2490,13 @@ fn mix_tracks(
                 let left_gain = gain * ((1.0 - pan) * 0.5).sqrt();
                 let right_gain = gain * ((1.0 + pan) * 0.5).sqrt();
                 let automated = !plan.gain_lane.is_empty() || !plan.pan_lane.is_empty();
+                // A channel that plays into a bus, or feeds a send, is built on
+                // its own first so one signal can reach more than one place.
+                let routed = plan.output.is_some() || !plan.sends.is_empty();
                 let mut peak = 0.0f32;
                 for (index, sample) in mono.iter().enumerate() {
                     let value = *sample;
-                    if automated {
+                    let (l, r) = if automated {
                         // Automation is followed sample by sample, so a ramp is
                         // a ramp and not a staircase of blocks.
                         let beat = anchor_beats
@@ -2476,15 +2510,84 @@ fn mix_tracks(
                             .unwrap_or(pan);
                         let left_gain = gain * ((1.0 - pan) * 0.5).sqrt();
                         let right_gain = gain * ((1.0 + pan) * 0.5).sqrt();
-                        left[index] += value * left_gain;
-                        right[index] += value * right_gain;
+                        (value * left_gain, value * right_gain)
                     } else {
-                        left[index] += value * left_gain;
-                        right[index] += value * right_gain;
+                        (value * left_gain, value * right_gain)
+                    };
+                    if routed {
+                        tmp_l[index] = l;
+                        tmp_r[index] = r;
+                    } else {
+                        left[index] += l;
+                        right[index] += r;
                     }
                     if value.abs() > peak {
                         peak = value.abs();
                     }
+                }
+                if routed {
+                    // The main output first, then every send on top of it.
+                    let mut feeds: Vec<(Option<String>, f32)> =
+                        Vec::with_capacity(plan.sends.len() + 1);
+                    feeds.push((plan.output.clone(), 1.0));
+                    for send in &plan.sends {
+                        feeds.push((Some(send.0.clone()), send.1));
+                    }
+                    for (target, level) in feeds {
+                        match target {
+                            Some(id) if bus_l.contains_key(&id) => {
+                                if let (Some(bl), Some(br)) =
+                                    (bus_l.get_mut(&id), bus_r.get_mut(&id))
+                                {
+                                    for index in 0..frames {
+                                        bl[index] += tmp_l[index] * level;
+                                        br[index] += tmp_r[index] * level;
+                                    }
+                                }
+                            }
+                            // The master, or an output naming a channel that is
+                            // no longer there, lands on the master.
+                            _ => {
+                                for index in 0..frames {
+                                    left[index] += tmp_l[index] * level;
+                                    right[index] += tmp_r[index] * level;
+                                }
+                            }
+                        }
+                    }
+                }
+                meters.insert(plan.id.clone(), peak);
+            }
+
+            // 6. the buses: what played into them, then their own chain, fader
+            // and pan, then the master.
+            for plan in snapshot.tracks.iter().filter(|plan| plan.bus) {
+                let Some(mut bl) = bus_l.remove(&plan.id) else {
+                    continue;
+                };
+                let Some(mut br) = bus_r.remove(&plan.id) else {
+                    continue;
+                };
+                let dsp = dsp_map
+                    .entry(plan.id.clone())
+                    .or_insert_with(|| TrackDsp::new(sample_rate));
+                for index in 0..frames {
+                    bl[index] = dsp.fx.process(bl[index], &plan.fx);
+                    br[index] = dsp.fx.process(br[index], &plan.fx);
+                }
+                if let Some(slot) = vst_map.get(&plan.id) {
+                    if let Ok(mut inst) = slot.try_lock() {
+                        inst.process_stereo(&mut bl[..frames], &mut br[..frames]);
+                    }
+                }
+                let gain = plan.gain * master_gain;
+                let left_gain = gain * ((1.0 - plan.pan) * 0.5).sqrt();
+                let right_gain = gain * ((1.0 + plan.pan) * 0.5).sqrt();
+                let mut peak = 0.0f32;
+                for index in 0..frames {
+                    peak = peak.max(bl[index].abs()).max(br[index].abs());
+                    left[index] += bl[index] * left_gain;
+                    right[index] += br[index] * right_gain;
                 }
                 meters.insert(plan.id.clone(), peak);
             }

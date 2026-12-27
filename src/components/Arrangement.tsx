@@ -584,7 +584,7 @@ export default function Arrangement({
           </div>
 
           <div className="lanes" ref={lanesRef}>
-            {project.tracks.map((track, index) => (
+            {project.tracks.filter((track) => !track.bus).map((track, index) => (
               <div
                 key={track.id}
                 data-track-id={track.id}

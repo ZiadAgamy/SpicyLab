@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { PianoKeys, Plugs, SlidersHorizontal } from "@phosphor-icons/react";
 import type {
@@ -19,6 +19,7 @@ import type { SpicyDevice, SpicyEffect } from "../lib/devices";
 import InstrumentPanel from "./InstrumentPanel";
 import PianoRoll from "./PianoRoll";
 import MidiIn from "./MidiIn";
+import ContextMenu from "./ContextMenu";
 
 export type DockTab = "mixer" | "keys" | "piano" | "browser";
 
@@ -32,6 +33,10 @@ type Props = {
   /** Whether the dock is showing. It slides down out of view when it is not. */
   open: boolean;
   onToggleOpen: () => void;
+  /** Send a channel into a bus, or back to the master with null. */
+  onRoute: (id: string, output: string | null) => void;
+  /** Add or remove a send from a channel into a bus. */
+  onSend: (id: string, to: string) => void;
   /** The MIDI clip the piano roll is editing, when one is selected. */
   pianoClip: Clip | null;
   /** Notes sounding from the computer keyboard, drawn lit on the keys. */
@@ -136,6 +141,8 @@ export default function Mixer({
   onTab,
   open,
   onToggleOpen,
+  onRoute,
+  onSend,
   pianoClip,
   heldNotes,
   pianoTrack,
@@ -169,6 +176,14 @@ export default function Mixer({
   onNoteOn,
   onNoteOff,
 }: Props) {
+  // The routing menu: which channel it belongs to, and where it was asked for.
+  const [routeMenu, setRouteMenu] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    kind: "out" | "send";
+  } | null>(null);
+
   const setTab = onTab;
   const selected = project.tracks.find((track) => track.id === selectedTrack) ?? null;
   const instrument = selected && selected.kind === "instrument" ? selected : null;
@@ -463,6 +478,35 @@ export default function Mixer({
 
                   <div className="sfoot">
                     <button
+                      className={`fxbtn${track.output ? " on" : ""}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const box = event.currentTarget.getBoundingClientRect();
+                        setRouteMenu({ id: track.id, x: box.left, y: box.top - 4, kind: "out" });
+                      }}
+                      title={
+                        track.output
+                          ? `${track.name} plays into ${
+                              project.tracks.find((item) => item.id === track.output)?.name ??
+                              "a bus that is gone"
+                            }`
+                          : `${track.name} plays into the master`
+                      }
+                    >
+                      {track.output ? "BUS" : "OUT"}
+                    </button>
+                    <button
+                      className={`fxbtn${(track.sends ?? []).length > 0 ? " on" : ""}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const box = event.currentTarget.getBoundingClientRect();
+                        setRouteMenu({ id: track.id, x: box.left, y: box.top - 4, kind: "send" });
+                      }}
+                      title="Extra feeds into other buses"
+                    >
+                      SND
+                    </button>
+                    <button
                       className={`fxbtn${(track.fx ?? []).length > 0 ? " on" : ""}`}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -577,6 +621,36 @@ export default function Mixer({
               </div>
             </div>
           </div>
+        )}
+        {routeMenu && (
+          <ContextMenu
+            x={routeMenu.x}
+            y={routeMenu.y}
+            onClose={() => setRouteMenu(null)}
+            items={
+              routeMenu.kind === "out"
+                ? [
+                    { label: "Master", onSelect: () => onRoute(routeMenu.id, null) },
+                    ...project.tracks
+                      .filter((track) => track.bus && track.id !== routeMenu.id)
+                      .map((track) => ({
+                        label: track.name,
+                        onSelect: () => onRoute(routeMenu.id, track.id),
+                      })),
+                  ]
+                : project.tracks
+                    .filter((track) => track.bus && track.id !== routeMenu.id)
+                    .map((track) => {
+                      const on = (
+                        project.tracks.find((item) => item.id === routeMenu.id)?.sends ?? []
+                      ).some((send) => send.to === track.id);
+                      return {
+                        label: `${on ? "Remove send to " : "Send to "}${track.name}`,
+                        onSelect: () => onSend(routeMenu.id, track.id),
+                      };
+                    })
+            }
+          />
         )}
       </div>
       </div>
