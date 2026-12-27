@@ -75,13 +75,45 @@ function lanePoints(track: Track, param: AutoParam): AutomationPoint[] {
 }
 
 /** What the lane is showing, for its buttons and its point labels. */
+/** The knobs of each built-in effect, named the way the project file names
+ * them, so a lane can drive any of them. */
+const FX_KNOBS: Record<string, string[]> = {
+  filter: ["cutoff_hz", "resonance", "mix"],
+  eq: ["low_db", "mid_db", "high_db"],
+  comp: ["threshold_db", "ratio", "attack_ms", "release_ms"],
+  dist: ["drive", "tone_hz", "mix"],
+  sat: ["drive", "mix"],
+  crush: ["bits", "downsample", "mix"],
+  chorus: ["rate_hz", "depth", "mix"],
+  delay: ["time_ms", "feedback", "mix"],
+  reverb: ["decay", "damp", "mix"],
+  trem: ["rate_hz", "depth"],
+  limiter: ["ceiling_db", "release_ms"],
+};
+
+/** Every effect knob on this channel, as lane targets. */
+function fxParams(track: Track): AutoParam[] {
+  const out: AutoParam[] = [];
+  for (const slot of track.fx ?? []) {
+    for (const knob of FX_KNOBS[slot.kind] ?? []) {
+      out.push(`fx:${slot.kind}:${knob}` as AutoParam);
+    }
+  }
+  return out;
+}
+
 function laneLabel(param: AutoParam): string {
+  if (param.startsWith("fx:")) {
+    const [, kind, knob] = param.split(":");
+    return `${kind} ${knob}`;
+  }
   if (param === "attack") return "Attack";
   if (param === "release") return "Release";
   return "Volume";
 }
 
 function laneValue(param: AutoParam, value: number): string {
+  if (param.startsWith("fx:")) return value.toFixed(2);
   return param === "gain" ? `${Math.round(value * 100)}%` : `${value.toFixed(2)} s`;
 }
 
@@ -707,7 +739,9 @@ export default function Arrangement({
                       onPointerDown={(event) => event.stopPropagation()}
                     >
                       <span className="auto-tabs-label">Automation</span>
-                      {(["gain", "attack", "release"] as AutoParam[]).map((param) => (
+                      {(
+                        ["gain", "attack", "release", ...fxParams(track)] as AutoParam[]
+                      ).map((param) => (
                         <button
                           key={param}
                           className={`auto-tab${laneParam(track) === param ? " on" : ""}`}

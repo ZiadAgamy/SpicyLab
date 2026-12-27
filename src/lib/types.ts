@@ -152,7 +152,9 @@ export const FLAT_ENV: ClipEnv = {
 };
 
 /** The parameters a track's automation lane can follow. */
-export type AutoParam = "gain" | "attack" | "release";
+/** A lane's target: the channel fader, a clip envelope time, or an effect knob
+ * named "fx:<effect>:<knob>". */
+export type AutoParam = "gain" | "attack" | "release" | `fx:${string}`;
 
 export type MediaAsset = {
   id: string;

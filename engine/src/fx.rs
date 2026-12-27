@@ -52,6 +52,75 @@ fn read(params: &BTreeMap<String, f32>, name: &str, default: f32) -> f32 {
     params.get(name).copied().unwrap_or(default)
 }
 
+/// Where a named knob sits in its effect's numbers, and which effect it is.
+/// Names match what the rack and the project file use, so an automation lane
+/// can name a knob without knowing the order the effect stores it in.
+pub fn with_knob(set: &FxSet, kind: &str, knob: &str, value: f32) -> Option<FxSet> {
+    let index = match (kind, knob) {
+        ("filter", "cutoff_hz") => 1,
+        ("filter", "resonance") => 2,
+        ("filter", "mix") => 3,
+        ("eq", "low_db") => 0,
+        ("eq", "low_hz") => 1,
+        ("eq", "mid_db") => 2,
+        ("eq", "mid_hz") => 3,
+        ("eq", "high_db") => 4,
+        ("eq", "high_hz") => 5,
+        ("comp", "threshold_db") => 0,
+        ("comp", "ratio") => 1,
+        ("comp", "attack_ms") => 2,
+        ("comp", "release_ms") => 3,
+        ("comp", "makeup_db") => 4,
+        ("dist", "drive") => 0,
+        ("dist", "tone_hz") => 1,
+        ("dist", "mix") => 2,
+        ("dist", "output_db") => 3,
+        ("sat", "drive") => 0,
+        ("sat", "mix") => 1,
+        ("sat", "output_db") => 2,
+        ("crush", "bits") => 0,
+        ("crush", "downsample") => 1,
+        ("crush", "mix") => 2,
+        ("chorus", "rate_hz") => 0,
+        ("chorus", "depth") => 1,
+        ("chorus", "mix") => 2,
+        ("chorus", "delay_ms") => 3,
+        ("delay", "time_ms") => 0,
+        ("delay", "feedback") => 1,
+        ("delay", "mix") => 2,
+        ("delay", "tone_hz") => 3,
+        ("reverb", "decay") => 0,
+        ("reverb", "damp") => 1,
+        ("reverb", "mix") => 2,
+        ("reverb", "predelay_ms") => 3,
+        ("trem", "rate_hz") => 0,
+        ("trem", "depth") => 1,
+        ("trem", "shape") => 2,
+        ("limiter", "ceiling_db") => 0,
+        ("limiter", "release_ms") => 1,
+        _ => return None,
+    };
+    let mut out = *set;
+    let slot = match kind {
+        "filter" => out.filter.as_mut(),
+        "eq" => out.eq.as_mut(),
+        "comp" => out.comp.as_mut(),
+        "dist" => out.dist.as_mut(),
+        "sat" => out.sat.as_mut(),
+        "crush" => out.crush.as_mut(),
+        "chorus" => out.chorus.as_mut(),
+        "delay" => out.delay.as_mut(),
+        "reverb" => out.reverb.as_mut(),
+        "trem" => out.trem.as_mut(),
+        "limiter" => out.limiter.as_mut(),
+        _ => return None,
+    }?;
+    if index < slot.len() {
+        slot[index] = value;
+    }
+    Some(out)
+}
+
 /// Reduce the project's effect list to the slots the callback reads.
 pub fn build_fx(slots: &[FxSlot]) -> FxSet {
     let mut set = FxSet::default();

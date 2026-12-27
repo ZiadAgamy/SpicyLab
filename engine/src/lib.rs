@@ -264,6 +264,9 @@ struct TrackPlan {
     output: Option<String>,
     /// Extra feeds into other buses, on top of the main output.
     sends: Vec<(String, f32)>,
+    /// An effect knob this channel's lane is driving: which effect, which knob,
+    /// and the points, sorted by beat.
+    fx_lane: Option<(String, String, Vec<(f64, f32)>)>,
 }
 
 struct Snapshot {
@@ -1856,6 +1859,26 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
             .iter()
             .map(|send| (send.to.clone(), send.level.clamp(0.0, 1.0)))
             .collect(),
+        fx_lane: {
+            // An effect knob is automated by naming it "fx:<effect>:<knob>".
+            let param = track.auto_param.clone();
+            let mut parts = param.splitn(3, ':');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some("fx"), Some(kind), Some(knob)) => track
+                    .automation
+                    .iter()
+                    .find(|lane| lane.param == param)
+                    .map(|lane| {
+                        (
+                            kind.to_string(),
+                            knob.to_string(),
+                            lane.points.iter().map(|point| (point.beat, point.value)).collect(),
+                        )
+                    })
+                    .filter(|(_, _, points): &(String, String, Vec<(f64, f32)>)| !points.is_empty()),
+                _ => None,
+            }
+        },
     }
 }
 
@@ -2470,9 +2493,22 @@ fn mix_tracks(
                     }
                 }
 
-                // 3. the channel's effect chain
+                // 3. the channel's effect chain. A knob the lane drives is set
+                // once per block, which is how the chain already tracks change.
+                let fx_set = match &plan.fx_lane {
+                    Some((kind, knob, lane)) => {
+                        let beat = anchor_beats + base as f64 / sr as f64 / sec_per_beat;
+                        match lane_value(lane, beat)
+                            .and_then(|value| fx::with_knob(&plan.fx, kind, knob, value))
+                        {
+                            Some(set) => set,
+                            None => plan.fx,
+                        }
+                    }
+                    None => plan.fx,
+                };
                 for sample in mono.iter_mut() {
-                    *sample = dsp.fx.process(*sample, &plan.fx);
+                    *sample = dsp.fx.process(*sample, &fx_set);
                 }
 
                 // 4. the channel's VST3 plugin, when one is loaded. An
