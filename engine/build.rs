@@ -14,9 +14,18 @@ fn main() {
         .include(opus.join("silk/float"))
         .define("OPUS_BUILD", None)
         .define("FLOAT", None)
-        .define("VAR_ARRAYS", None)
         .warnings(false)
         .flag_if_supported("-std=c99");
+
+    // libopus needs a stack-allocation macro the compiler actually has: C99
+    // variable-length arrays elsewhere, alloca under MSVC, which has no VLAs.
+    // Without this its silk sources do not compile on Windows at all.
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    if msvc {
+        build.define("USE_ALLOCA", None);
+    } else {
+        build.define("VAR_ARRAYS", None);
+    }
 
     // The demo tools are programs, not library sources.
     let skip = ["opus_demo.c", "opus_compare.c", "repacketizer_demo.c"];
