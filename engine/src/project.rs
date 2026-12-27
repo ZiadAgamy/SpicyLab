@@ -451,11 +451,31 @@ pub struct TempoChange {
     pub bpm: f64,
 }
 
+/// What the song is called and who made it. Written into exported files so a
+/// mix handed on still says what it is.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ProjectMeta {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub genre: String,
+    /// A cover image on disk, embedded into files that can carry one.
+    #[serde(default)]
+    pub cover: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     #[serde(default = "default_schema")]
     pub schema: u32,
     pub name: String,
+    /// Title, artist, album, genre and cover, for the exported files.
+    #[serde(default)]
+    pub meta: ProjectMeta,
     pub tempo: f64,
     /// Tempo changes after the start, in any order. Empty means one tempo.
     #[serde(default)]
@@ -482,6 +502,7 @@ impl Default for Project {
         Self {
             schema: SCHEMA,
             name: "Untitled project".to_string(),
+            meta: ProjectMeta::default(),
             tempo: 120.0,
             tempo_changes: Vec::new(),
             time_sig: [4, 4],

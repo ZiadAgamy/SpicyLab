@@ -37,6 +37,174 @@ pub fn encode(
     })
 }
 
+/// Encode a render and carry the project's details into the file where the
+/// format can hold them: a WAV gets a RIFF LIST/INFO chunk, an MP3 gets an
+/// ID3v2.3 tag with the cover as the front picture.
+pub fn encode_with_meta(
+    rendered: &Rendered,
+    path: &Path,
+    format: &str,
+    bit_depth: u32,
+    bitrate_kbps: u32,
+    meta: Option<&crate::project::ProjectMeta>,
+) -> Result<ExportReport, String> {
+    let report = encode(rendered, path, format, bit_depth, bitrate_kbps)?;
+    if let Some(meta) = meta {
+        match format {
+            "wav" => tag_wav(path, meta)?,
+            "mp3" => tag_mp3(path, meta)?,
+            _ => {}
+        }
+    }
+    Ok(report)
+}
+
+/// The details worth writing, as (four-letter id, text).
+fn info_fields(meta: &crate::project::ProjectMeta) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    let mut push = |id: &'static str, value: &str| {
+        let text = value.trim();
+        if !text.is_empty() {
+            out.push((id, text.to_string()));
+        }
+    };
+    push("INAM", &meta.title);
+    push("IART", &meta.artist);
+    push("IPRD", &meta.album);
+    push("IGNR", &meta.genre);
+    out
+}
+
+fn even(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.len() % 2 == 1 {
+        bytes.push(0);
+    }
+    bytes
+}
+
+/// Put the details in a WAV as a LIST/INFO chunk, which players read as the
+/// track's title, artist, album and genre.
+fn tag_wav(path: &Path, meta: &crate::project::ProjectMeta) -> Result<(), String> {
+    let fields = info_fields(meta);
+    if fields.is_empty() {
+        return Ok(());
+    }
+    let mut body = Vec::new();
+    body.extend_from_slice(b"INFO");
+    for (id, value) in fields {
+        let mut text = value.into_bytes();
+        text.push(0);
+        body.extend_from_slice(id.as_bytes());
+        body.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        body.extend_from_slice(&even(text));
+    }
+    let mut chunk = Vec::new();
+    chunk.extend_from_slice(b"LIST");
+    chunk.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    chunk.extend_from_slice(&body);
+    let chunk = even(chunk);
+
+    let mut bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" {
+        return Err(format!("{} is not a wav", path.display()));
+    }
+    // The header is fixed: fmt follows RIFF, and data comes after it. Look for
+    // the data chunk inside the header only, never in the audio that follows.
+    let header_end = bytes.len().min(256);
+    let data_at = bytes[12..header_end]
+        .windows(4)
+        .position(|w| w == b"data")
+        .map(|at| at + 12)
+        .ok_or_else(|| format!("{} has no data chunk", path.display()))?;
+    bytes.splice(data_at..data_at, chunk.iter().copied());
+    let riff_len = (bytes.len() - 8) as u32;
+    bytes[4..8].copy_from_slice(&riff_len.to_le_bytes());
+    std::fs::write(path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// One ID3v2.3 text frame, UTF-16 so any name survives.
+fn id3_text(id: &[u8; 4], text: &str) -> Vec<u8> {
+    let mut payload = vec![1u8]; // encoding: UTF-16 with byte order mark
+    payload.extend_from_slice(&[0xFF, 0xFE]);
+    for unit in text.encode_utf16() {
+        payload.extend_from_slice(&unit.to_le_bytes());
+    }
+    let mut frame = Vec::new();
+    frame.extend_from_slice(id);
+    frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    frame.extend_from_slice(&[0, 0]);
+    frame.extend_from_slice(&payload);
+    frame
+}
+
+/// The front cover as an APIC frame, when there is a picture to read.
+fn id3_cover(path: &str) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let lower = path.to_ascii_lowercase();
+    let mime = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else {
+        "image/jpeg"
+    };
+    let mut payload = vec![0u8]; // encoding: latin1 for the two strings
+    payload.extend_from_slice(mime.as_bytes());
+    payload.push(0);
+    payload.push(3); // picture type: front cover
+    payload.push(0); // empty description
+    payload.extend_from_slice(&bytes);
+    let mut frame = Vec::new();
+    frame.extend_from_slice(b"APIC");
+    frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    frame.extend_from_slice(&[0, 0]);
+    frame.extend_from_slice(&payload);
+    Some(frame)
+}
+
+/// Put the details in front of an MP3 as an ID3v2.3 tag.
+fn tag_mp3(path: &Path, meta: &crate::project::ProjectMeta) -> Result<(), String> {
+    let mut frames = Vec::new();
+    let mut push = |id: &[u8; 4], value: &str| {
+        let text = value.trim();
+        if !text.is_empty() {
+            frames.extend_from_slice(&id3_text(id, text));
+        }
+    };
+    push(b"TIT2", &meta.title);
+    push(b"TPE1", &meta.artist);
+    push(b"TALB", &meta.album);
+    push(b"TCON", &meta.genre);
+    if !meta.cover.trim().is_empty() {
+        if let Some(frame) = id3_cover(&meta.cover) {
+            frames.extend_from_slice(&frame);
+        }
+    }
+    if frames.is_empty() {
+        return Ok(());
+    }
+    // The size is syncsafe: seven bits per byte.
+    let size = frames.len() as u32;
+    let mut tag = Vec::with_capacity(frames.len() + 10);
+    tag.extend_from_slice(b"ID3");
+    tag.extend_from_slice(&[3, 0]); // version 2.3
+    tag.push(0); // no flags
+    tag.extend_from_slice(&[
+        ((size >> 21) & 0x7F) as u8,
+        ((size >> 14) & 0x7F) as u8,
+        ((size >> 7) & 0x7F) as u8,
+        (size & 0x7F) as u8,
+    ]);
+    tag.extend_from_slice(&frames);
+    let audio = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut out = tag;
+    out.extend_from_slice(&audio);
+    std::fs::write(path, &out).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
 /// Stereo WAV: 16 or 24 bit PCM, or 32 bit float.
 fn write_wav(rendered: &Rendered, path: &Path, bit_depth: u32) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -293,4 +461,100 @@ fn write_ogg(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), 
     }
     encoder.finish().map_err(|e| format!("vorbis finish: {e}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+    use crate::project::ProjectMeta;
+
+    fn render() -> Rendered {
+        let sample_rate = 44_100u32;
+        let frames = 4_410usize;
+        let mut samples = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let value = (i as f32 * 0.05).sin() * 0.2;
+            samples.push(value);
+            samples.push(value);
+        }
+        Rendered {
+            samples,
+            sample_rate,
+            seconds: 0.1,
+        }
+    }
+
+    fn details() -> ProjectMeta {
+        ProjectMeta {
+            title: "Night Bus".into(),
+            artist: "Ziad Agam".into(),
+            album: "Cairo Tapes".into(),
+            genre: "Electronic".into(),
+            cover: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_wav_carries_the_details() {
+        let dir = std::env::temp_dir().join("spicylab-meta-wav");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tagged.wav");
+        encode_with_meta(&render(), &path, "wav", 16, 0, Some(&details())).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]).to_string();
+        for (id, value) in [
+            ("INAM", "Night Bus"),
+            ("IART", "Ziad Agam"),
+            ("IPRD", "Cairo Tapes"),
+            ("IGNR", "Electronic"),
+        ] {
+            assert!(head.contains(id), "{id} is missing from the wav");
+            assert!(head.contains(value), "{value} is missing from the wav");
+        }
+        // The header still says how long the file is, so it plays.
+        let riff = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+        assert_eq!(riff + 8, bytes.len(), "the RIFF size does not match the file");
+        // And the audio is still there after the tag.
+        assert!(bytes.len() > 44 + 4_410 * 4);
+    }
+
+    #[test]
+    fn an_mp3_carries_the_details_and_the_cover() {
+        let dir = std::env::temp_dir().join("spicylab-meta-mp3");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cover = dir.join("cover.png");
+        std::fs::write(&cover, b"\x89PNG\r\n\x1a\n pretend this is a picture").unwrap();
+        let mut meta = details();
+        meta.cover = cover.display().to_string();
+        let path = dir.join("tagged.mp3");
+        encode_with_meta(&render(), &path, "mp3", 16, 192, Some(&meta)).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[0..3], b"ID3", "no ID3 tag was written");
+        let size = ((bytes[6] as usize) << 21)
+            | ((bytes[7] as usize) << 14)
+            | ((bytes[8] as usize) << 7)
+            | bytes[9] as usize;
+        let tag = &bytes[10..10 + size];
+        assert!(tag.windows(4).any(|w| w == b"TIT2"), "no title frame");
+        assert!(tag.windows(4).any(|w| w == b"APIC"), "no cover frame");
+        let needle: Vec<u8> = "Night Bus"
+            .encode_utf16()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        assert!(
+            tag.windows(needle.len()).any(|w| w == needle.as_slice()),
+            "the title is not in the tag"
+        );
+        assert!(bytes.len() > 10 + size, "no audio after the tag");
+    }
+
+    #[test]
+    fn a_project_without_details_writes_nothing_extra() {
+        let dir = std::env::temp_dir().join("spicylab-meta-empty");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("plain.wav");
+        encode_with_meta(&render(), &path, "wav", 16, 0, Some(&ProjectMeta::default())).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(!bytes.windows(4).any(|w| w == b"LIST"), "an empty tag was written");
+    }
 }

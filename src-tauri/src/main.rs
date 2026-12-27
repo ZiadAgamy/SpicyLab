@@ -872,12 +872,13 @@ fn export_audio(
         };
         return Err(message);
     }
-    let report = spicylab_engine::export::encode(
+    let report = spicylab_engine::export::encode_with_meta(
         &rendered,
         std::path::Path::new(&path),
         &format,
         bit_depth,
         bitrate_kbps,
+        Some(&project.meta),
     )?;
     Ok(format!(
         "{} · {:.1} s · {:.1} MB",
