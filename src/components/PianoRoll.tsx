@@ -87,15 +87,27 @@ export default function PianoRoll({
 
 
   const [preview, setPreviewState] = useState<Note | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  // Selection is a list: shift-click builds it up, and everything in it moves
+  // and deletes together.
+  const [selected, setSelected] = useState<string[]>([]);
+  const selectedRef = useRef<string[]>([]);
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
+  const pick = useCallback((id: string, additive: boolean) => {
+    setSelected((prev) => {
+      if (!additive) return [id];
+      return prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+    });
+  }, []);
   /** Pull notes onto the grid: the selected one, or all of them when none
    *  is selected. Starts land on a step and lengths become whole steps, so a
    *  note never ends inside the grid. */
   const quantize = useCallback(() => {
     const stepBeats = snapStep(snapMode) || 0.25;
-    const only = selected;
+    const chosen = selected.length > 0 ? new Set(selected) : null;
     const next = notes.map((note) => {
-      if (only && note.id !== only) return note;
+      if (chosen && !chosen.has(note.id)) return note;
       return {
         ...note,
         start: Math.max(0, Math.round(note.start / stepBeats) * stepBeats),
@@ -169,6 +181,32 @@ export default function PianoRoll({
     live.current = { pxPerBeat, clipBeats, snapTo, step, commit };
   }, [pxPerBeat, clipBeats, snapTo, step, commit]);
 
+  // Delete takes the whole selection, and stops the arrangement's own Delete
+  // from removing the clip out from under the editor.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const ids = selectedRef.current;
+      if (ids.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const doomed = new Set(ids);
+      commit(notesRef.current.filter((note) => !doomed.has(note.id)));
+      setSelected([]);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [commit]);
+
   const onPointerMove = useCallback((event: PointerEvent) => {
     const state = dragRef.current;
     if (!state) return;
@@ -196,8 +234,25 @@ export default function PianoRoll({
     window.removeEventListener("pointercancel", onPointerUp);
     if (state && current && current.id === state.id) {
       const base = notesRef.current;
+      const set = selectedRef.current;
+      const carries = state.mode === "move" && set.length > 1 && set.includes(current.id);
+      const deltaStart = current.start - state.origin.start;
+      const deltaPitch = current.pitch - state.origin.pitch;
       const next = base.some((note) => note.id === current.id)
-        ? base.map((note) => (note.id === current.id ? current : note))
+        ? base.map((note) => {
+            if (note.id === current.id) return current;
+            if (carries && set.includes(note.id)) {
+              return {
+                ...note,
+                start: Math.max(
+                  0,
+                  Math.min(live.current.clipBeats - note.length, note.start + deltaStart)
+                ),
+                pitch: Math.max(LOW, Math.min(HIGH, note.pitch + deltaPitch)),
+              };
+            }
+            return note;
+          })
         : [...base, current];
       // keep the ref in step so a second press straight after sees this note
       notesRef.current = next;
@@ -221,7 +276,12 @@ export default function PianoRoll({
   ) => {
     event.stopPropagation();
     event.preventDefault();
-    setSelected(note.id);
+    // Shift-click only builds the selection; a drag starts on a plain press.
+    if (event.shiftKey) {
+      pick(note.id, true);
+      return;
+    }
+    if (!selectedRef.current.includes(note.id)) setSelected([note.id]);
     dragRef.current = {
       mode,
       id: note.id,
@@ -263,7 +323,7 @@ export default function PianoRoll({
       length: Math.max(0.125, length),
       velocity: 0.8,
     };
-    setSelected(note.id);
+    setSelected([note.id]);
     dragRef.current = {
       mode: "move",
       id: note.id,
@@ -278,15 +338,36 @@ export default function PianoRoll({
   };
 
   const removeNote = (id: string) => {
-    commit(notes.filter((note) => note.id !== id));
-    setSelected(null);
+    const doomed = new Set(selectedRef.current.includes(id) ? selectedRef.current : [id]);
+    commit(notes.filter((note) => !doomed.has(note.id)));
+    setSelected([]);
   };
 
-  const shown = useMemo(
-    () =>
-      notes.map((note) => (preview && preview.id === note.id ? preview : note)),
-    [notes, preview]
-  );
+  // While a note is dragged, the rest of the selection follows it, so the move
+  // is visible before the release.
+  const shown = useMemo(() => {
+    const origin = dragRef.current?.origin;
+    const carrying =
+      dragRef.current?.mode === "move" &&
+      preview !== null &&
+      origin !== undefined &&
+      preview.id === origin.id &&
+      selected.length > 1 &&
+      selected.includes(preview.id);
+    const deltaStart = carrying && origin ? preview.start - origin.start : 0;
+    const deltaPitch = carrying && origin ? preview.pitch - origin.pitch : 0;
+    return notes.map((note) => {
+      if (preview && preview.id === note.id) return preview;
+      if (carrying && selected.includes(note.id)) {
+        return {
+          ...note,
+          start: Math.max(0, Math.min(clipBeats - note.length, note.start + deltaStart)),
+          pitch: Math.max(LOW, Math.min(HIGH, note.pitch + deltaPitch)),
+        };
+      }
+      return note;
+    });
+  }, [notes, preview, selected, clipBeats]);
   const ghost = preview && !notes.some((note) => note.id === preview.id) ? preview : null;
 
   const bpb = beatsPerBar(timeSig);
@@ -311,8 +392,8 @@ export default function PianoRoll({
           onClick={quantize}
           disabled={notes.length === 0}
           title={
-            selected
-              ? `Quantize the selected note to the ${SNAP_LABEL[snapMode === "off" ? "half" : snapMode]} grid`
+            selected.length > 0
+              ? `Quantize the ${selected.length} selected note${selected.length === 1 ? "" : "s"} to the ${SNAP_LABEL[snapMode === "off" ? "half" : snapMode]} grid`
               : `Quantize every note in this clip to the ${SNAP_LABEL[snapMode === "off" ? "half" : snapMode]} grid`
           }
         >
@@ -421,7 +502,7 @@ export default function PianoRoll({
               return (
                 <div
                   key={note.id}
-                  className={`proll-note${selected === note.id ? " sel" : ""}`}
+                  className={`proll-note${selected.includes(note.id) ? " sel" : ""}`}
                   style={{
                     top: top + 1,
                     left,
