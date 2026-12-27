@@ -4415,3 +4415,42 @@ select,
   text-transform: uppercase;
   color: var(--txt2);
 }
+
+/* Sections: named ranges on their own lane, drawn as a bar with its name. */
+.section-lane {
+  height: 22px;
+}
+.section-block {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  border-left: 1px solid var(--line2);
+  border-right: 1px solid var(--line2);
+  background: rgba(232, 225, 212, 0.06);
+  cursor: grab;
+  overflow: hidden;
+}
+.section-block:hover {
+  background: rgba(232, 225, 212, 0.12);
+}
+.section-block b {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--txt2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.section-block input {
+  width: 96px;
+  padding: 1px 3px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--bone);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  outline: none;
+}

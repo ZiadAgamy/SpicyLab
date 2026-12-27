@@ -2695,6 +2695,8 @@ export default function App() {
           }
           markers={project?.markers ?? []}
           onMarkers={(markers) => mutate((prev) => ({ ...prev, markers }))}
+          sections={project?.sections ?? []}
+          onSections={(sections) => mutate((prev) => ({ ...prev, sections }))}
           onAutomation={(trackId, points) => {
             const track = project?.tracks.find((t) => t.id === trackId);
             if (!track) return;

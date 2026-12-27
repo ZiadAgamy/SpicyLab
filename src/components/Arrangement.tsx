@@ -15,6 +15,7 @@ import type {
   Clip,
   Project,
   Marker,
+  Section,
   SnapMode,
   Track,
 } from "../lib/types";
@@ -67,6 +68,8 @@ type Props = {
   /** Replace the project's markers. */
   markers: Marker[];
   onMarkers: (markers: Marker[]) => void;
+  sections: Section[];
+  onSections: (sections: Section[]) => void;
   /** Point the lane at another parameter. */
   onAutoParam: (trackId: string, param: AutoParam) => void;
 };
@@ -220,6 +223,8 @@ export default function Arrangement({
   onTempoChanges,
   markers,
   onMarkers,
+  sections,
+  onSections,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   // The loop region while it is being dragged out on the ruler.
@@ -625,6 +630,86 @@ export default function Arrangement({
     setEditingMarker(null);
   };
 
+  const [editingSection, setEditingSection] = useState<number | null>(null);
+  const [sectionDraftName, setSectionDraftName] = useState("");
+  const [sectionDraft, setSectionDraft] = useState<{ start: number; end: number } | null>(null);
+  const sectionDrawRef = useRef<{ start: number } | null>(null);
+  const sectionMoveRef = useRef<{ index: number; from: number; start: number; end: number } | null>(
+    null
+  );
+
+  /** Drag on empty section lane draws a range; the range is kept on release. */
+  const beginSection = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    if ((event.target as HTMLElement).closest(".section-block")) return;
+    const beat = snapBeat(beatAt(event.clientX), snap, project.time_sig);
+    sectionDrawRef.current = { start: beat };
+    setSectionDraft({ start: beat, end: beat });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const drawSection = (event: React.PointerEvent<HTMLDivElement>) => {
+    const beat = snapBeat(beatAt(event.clientX), snap, project.time_sig);
+    const move = sectionMoveRef.current;
+    if (move) {
+      const shift = beat - move.from;
+      const next = sections.slice();
+      if (!next[move.index]) return;
+      next[move.index] = {
+        ...next[move.index],
+        start: Math.max(0, move.start + shift),
+        end: Math.max(0.5, move.end + shift),
+      };
+      onSections(next);
+      return;
+    }
+    const draw = sectionDrawRef.current;
+    if (!draw) return;
+    setSectionDraft({ start: Math.min(draw.start, beat), end: Math.max(draw.start, beat) });
+  };
+
+  const endSection = () => {
+    const draw = sectionDrawRef.current;
+    const draft = sectionDraft;
+    sectionDrawRef.current = null;
+    sectionMoveRef.current = null;
+    if (draw && draft && draft.end - draft.start >= 0.5) {
+      const name = `Section ${sections.length + 1}`;
+      onSections([...sections, { ...draft, name }].sort((a, b) => a.start - b.start));
+    }
+    setSectionDraft(null);
+  };
+
+  const beginSectionMove = (event: React.PointerEvent<HTMLDivElement>, index: number) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    const section = sections[index];
+    if (!section) return;
+    sectionMoveRef.current = {
+      index,
+      from: snapBeat(beatAt(event.clientX), snap, project.time_sig),
+      start: section.start,
+      end: section.end,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const removeSection = (event: React.MouseEvent, index: number) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onSections(sections.filter((_, position) => position !== index));
+  };
+
+  const renameSection = (index: number) => {
+    const name = sectionDraftName.trim();
+    if (name) {
+      const next = sections.slice();
+      next[index] = { ...next[index], name };
+      onSections(next);
+    }
+    setEditingSection(null);
+  };
+
   const addAutoPoint = (event: React.PointerEvent<HTMLDivElement>, track: Track) => {
     // Only a left click adds a point; the right button removes one.
     if (event.button !== 0) return;
@@ -798,6 +883,65 @@ export default function Arrangement({
                     />
                   ) : (
                     <b>{marker.name}</b>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div
+              className="tempo-lane section-lane"
+              onPointerDown={beginSection}
+              onPointerMove={drawSection}
+              onPointerUp={endSection}
+              onPointerCancel={endSection}
+              onContextMenu={(event) => event.preventDefault()}
+              title="Drag to mark a section · drag a section to move it · double-click to rename · right-click to remove"
+            >
+              <span className="tempo-lane-name">SECTIONS</span>
+              {sectionDraft && (
+                <div
+                  className="section-block"
+                  style={{
+                    left: sectionDraft.start * pxPerBeat,
+                    width: Math.max(6, (sectionDraft.end - sectionDraft.start) * pxPerBeat),
+                  }}
+                >
+                  <b>new section</b>
+                </div>
+              )}
+              {sections.map((section, index) => (
+                <div
+                  key={`${section.start}-${index}`}
+                  className="section-block"
+                  style={{
+                    left: section.start * pxPerBeat,
+                    width: Math.max(6, (section.end - section.start) * pxPerBeat),
+                  }}
+                  onPointerDown={(event) => beginSectionMove(event, index)}
+                  onPointerMove={drawSection}
+                  onPointerUp={endSection}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                    setEditingSection(index);
+                    setSectionDraftName(section.name);
+                  }}
+                  onContextMenu={(event) => removeSection(event, index)}
+                  title={`${section.name} · bars ${
+                    Math.floor(section.start / beatsPerBar(project.time_sig)) + 1
+                  } to ${Math.floor(section.end / beatsPerBar(project.time_sig)) + 1} · drag to move · double-click to rename · right-click to remove`}
+                >
+                  {editingSection === index ? (
+                    <input
+                      autoFocus
+                      value={sectionDraftName}
+                      onChange={(event) => setSectionDraftName(event.target.value)}
+                      onBlur={() => renameSection(index)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") renameSection(index);
+                        if (event.key === "Escape") setEditingSection(null);
+                      }}
+                    />
+                  ) : (
+                    <b>{section.name}</b>
                   )}
                 </div>
               ))}

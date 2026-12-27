@@ -213,6 +213,13 @@ export type ProjectMeta = {
   cover: string;
 };
 
+/** A named stretch of the arrangement. */
+export type Section = {
+  start: number;
+  end: number;
+  name: string;
+};
+
 /** A named point in the arrangement. */
 export type Marker = {
   beat: number;
@@ -224,6 +231,8 @@ export type Project = {
   meta?: ProjectMeta;
   /** Named points in the arrangement. */
   markers?: Marker[];
+  /** Named stretches of the arrangement. */
+  sections?: Section[];
   name: string;
   tempo: number;
   /** Tempo changes after the start. Empty plays at the project tempo throughout. */

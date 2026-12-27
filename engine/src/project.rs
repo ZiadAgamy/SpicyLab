@@ -451,6 +451,15 @@ pub struct TempoChange {
     pub bpm: f64,
 }
 
+/// A named stretch of the arrangement, like a verse or a chorus.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Section {
+    pub start: f64,
+    pub end: f64,
+    #[serde(default)]
+    pub name: String,
+}
+
 /// A named point in the arrangement, for finding a part of a song.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Marker {
@@ -487,6 +496,9 @@ pub struct Project {
     /// Named points in the arrangement, in any order.
     #[serde(default)]
     pub markers: Vec<Marker>,
+    /// Named stretches of the arrangement, in any order.
+    #[serde(default)]
+    pub sections: Vec<Section>,
     pub tempo: f64,
     /// Tempo changes after the start, in any order. Empty means one tempo.
     #[serde(default)]
@@ -515,6 +527,7 @@ impl Default for Project {
             name: "Untitled project".to_string(),
             meta: ProjectMeta::default(),
             markers: Vec::new(),
+            sections: Vec::new(),
             tempo: 120.0,
             tempo_changes: Vec::new(),
             time_sig: [4, 4],
