@@ -1521,6 +1521,12 @@ impl EngineHandle {
         Ok(project.clone())
     }
 
+    /// Whether a file can be read as a project, without loading it into the
+    /// engine. Used to decide if a backup is worth offering back.
+    pub fn project_parses(path: &str) -> bool {
+        read_project(&PathBuf::from(path)).is_ok()
+    }
+
     pub fn open_project(&self, path: &str) -> Result<Project, String> {
         let path = PathBuf::from(path);
         let mut project = read_project(&path)?;

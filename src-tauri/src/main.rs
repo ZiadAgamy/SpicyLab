@@ -12,6 +12,26 @@ mod midi;
 struct AppState {
     engine: Option<EngineHandle>,
     error: Option<String>,
+    /// Set when the project given at launch could not be read, so the window
+    /// can offer the backup instead of quietly opening an empty project.
+    open_failure: std::sync::Mutex<Option<OpenFailure>>,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct BackupInfo {
+    path: String,
+    /// When the backup was written, in seconds since the epoch.
+    when: u64,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct OpenFailure {
+    /// The project that would not open.
+    path: String,
+    name: String,
+    message: String,
+    /// The copy kept beside it from the save before, if it still reads.
+    backup: Option<BackupInfo>,
 }
 
 impl AppState {
@@ -426,6 +446,78 @@ fn project_load(state: State<'_, AppState>) -> Result<Project, String> {
 #[tauri::command]
 fn project_path(state: State<'_, AppState>) -> Result<String, String> {
     Ok(state.engine()?.project_path().display().to_string())
+}
+
+/// What to tell the window when a project will not open: the error, and the
+/// backup beside it if that one still reads.
+fn open_failure_for(path: &str, message: &str) -> OpenFailure {
+    let mut backup_path = std::path::PathBuf::from(path);
+    let mut name = backup_path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    name.push(".bak");
+    backup_path.set_file_name(name);
+    let backup = match std::fs::metadata(&backup_path) {
+        Ok(meta) if EngineHandle::project_parses(&backup_path.display().to_string()) => {
+            let when = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            Some(BackupInfo {
+                path: backup_path.display().to_string(),
+                when,
+            })
+        }
+        _ => None,
+    };
+    OpenFailure {
+        path: path.to_string(),
+        name: std::path::Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string()),
+        message: message.to_string(),
+        backup,
+    }
+}
+
+/// The project that would not open at launch, for the window to ask about.
+#[tauri::command]
+fn project_open_failure(state: State<'_, AppState>) -> Option<OpenFailure> {
+    state.open_failure.lock().ok().and_then(|f| f.clone())
+}
+
+/// Put the backup back in place of the project that would not open.
+#[tauri::command]
+fn project_recover_backup(state: State<'_, AppState>) -> Result<Project, String> {
+    let failure = state
+        .open_failure
+        .lock()
+        .ok()
+        .and_then(|f| f.clone())
+        .ok_or_else(|| "there is nothing to recover".to_string())?;
+    let backup = failure
+        .backup
+        .clone()
+        .ok_or_else(|| "this project has no backup".to_string())?;
+    let engine = state.engine()?;
+    let project = engine.open_project(&backup.path)?;
+    let saved = engine.save_as(&failure.path, project)?;
+    if let Ok(mut slot) = state.open_failure.lock() {
+        *slot = None;
+    }
+    Ok(saved)
+}
+
+/// Keep the project as it is: an empty one, because the file would not open.
+#[tauri::command]
+fn project_dismiss_failure(state: State<'_, AppState>) {
+    if let Ok(mut slot) = state.open_failure.lock() {
+        *slot = None;
+    }
 }
 
 #[tauri::command]
@@ -1318,6 +1410,7 @@ fn main() {
     let (wanted_device, wanted_buffer) = read_audio_settings();
     let state = match spicylab_engine::start_with(wanted_device, wanted_buffer) {
         Ok(engine) => {
+            let mut open_failure: Option<OpenFailure> = None;
             let status = engine.status();
             println!(
                 "spicylab: engine on {} · {} Hz · {} ch · {} frames/period · paced by {}",
@@ -1334,7 +1427,10 @@ fn main() {
                         path,
                         project.tracks.len()
                     ),
-                    Err(error) => eprintln!("spicylab: cannot open {path}: {error}"),
+                    Err(error) => {
+                        eprintln!("spicylab: cannot open {path}: {error}");
+                        open_failure = Some(open_failure_for(path, &error));
+                    }
                 }
             }
             if let Some(path) = &import_path {
@@ -1365,6 +1461,7 @@ fn main() {
             AppState {
                 engine: Some(engine),
                 error: None,
+                open_failure: std::sync::Mutex::new(open_failure),
             }
         }
         Err(error) => {
@@ -1372,6 +1469,7 @@ fn main() {
             AppState {
                 engine: None,
                 error: Some(error),
+                open_failure: std::sync::Mutex::new(None),
             }
         }
     };
@@ -1388,7 +1486,13 @@ fn main() {
                             apply_title(app, std::path::Path::new(&path));
                             let _ = app.emit("spicylab://project-opened", path);
                         }
-                        Err(error) => eprintln!("spicylab: cannot open {path}: {error}"),
+                        Err(error) => {
+                            eprintln!("spicylab: cannot open {path}: {error}");
+                            if let Ok(mut slot) = app.state::<AppState>().open_failure.lock() {
+                                *slot = Some(open_failure_for(&path, &error));
+                            }
+                            let _ = app.emit("spicylab://open-failed", ());
+                        }
                     }
                 }
             }
@@ -1455,6 +1559,9 @@ fn main() {
             pick_open_project,
             project_path,
             project_open,
+            project_open_failure,
+            project_recover_backup,
+            project_dismiss_failure,
             project_save_as,
             project_new,
             pick_new_project,

@@ -223,3 +223,17 @@ export const midiDisconnect = () => invoke<void>("midi_disconnect");
 /** A note with the velocity it was played at, 0-127. */
 export const noteOnVel = (trackId: string, note: number, velocity: number) =>
   invoke<void>("note_on_vel", { trackId, note, velocity });
+
+/** The copy kept beside a project from the save before this one. */
+export type BackupInfo = { path: string; when: number };
+/** Why a project would not open, and what can be done about it. */
+export type OpenFailure = {
+  path: string;
+  name: string;
+  message: string;
+  backup: BackupInfo | null;
+};
+export const projectOpenFailure = () => invoke<OpenFailure | null>("project_open_failure");
+/** Put the backup back in place of the project that would not open. */
+export const projectRecoverBackup = () => invoke<Project>("project_recover_backup");
+export const projectDismissFailure = () => invoke<void>("project_dismiss_failure");

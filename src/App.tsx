@@ -46,6 +46,7 @@ import type { MenuGroup } from "./components/AppMenu";
 import { MenuStrip } from "./components/MenuBar";
 import Options, { type OptionsCategory } from "./components/Options";
 import QuitConfirm from "./components/QuitConfirm";
+import OpenFailed from "./components/OpenFailed";
 import type { MenuBarPosition, MenuBarStyle } from "./components/MenuBar";
 import type { SpicyDevice, SpicyEffect } from "./lib/devices";
 import { newFxSlot } from "./lib/fx";
@@ -119,6 +120,7 @@ function readDockState(): { open: boolean; tab: DockTab } {
 export default function App() {
   const [status, setStatus] = useState<EngineStatus | null>(null);
   const [project, setProject] = useState<Project | null>(null);
+  const [openFailure, setOpenFailure] = useState<api.OpenFailure | null>(null);
   const [transport, setTransport] = useState<TransportState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -442,6 +444,23 @@ export default function App() {
       unlisten?.();
     };
   }, [finishQuit]);
+
+  /** A project that would not open is reported once the window is up. */
+  useEffect(() => {
+    let tries = 0;
+    let timer = 0;
+    const ask = () => {
+      api
+        .projectOpenFailure()
+        .then((failure) => {
+          if (failure) setOpenFailure(failure);
+          else if (++tries < 4) timer = window.setTimeout(ask, 1200);
+        })
+        .catch(() => undefined);
+    };
+    timer = window.setTimeout(ask, 800);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   /** Write the project out and hand it to the engine. */
   const persist = useCallback((next: Project) => {
@@ -2478,6 +2497,28 @@ export default function App() {
           }}
         />
       )}
+      <OpenFailed
+        failure={openFailure}
+        onRecover={() => {
+          api
+            .projectRecoverBackup()
+            .then((restored) => {
+              setProject(restored);
+              dirtyRef.current = false;
+              setOpenFailure(null);
+              setNotice(`Recovered ${restored.name} from its backup`);
+            })
+            .catch((e) => {
+              setError(String(e));
+              setOpenFailure(null);
+            });
+        }}
+        onStartEmpty={() => {
+          void api.projectDismissFailure().catch(() => undefined);
+          setOpenFailure(null);
+        }}
+      />
+
       <QuitConfirm
         open={quitAsk}
         onSave={() => void quitSave()}
@@ -2538,7 +2579,7 @@ export default function App() {
         onCreate={(templateId, name) => void createProject(templateId, name)}
       />
       <SetupWizard
-        open={setupOpen}
+        open={setupOpen && !openFailure}
         onClose={() => {
           setSetupOpen(false);
           setLibraryVersion((version) => version + 1);
