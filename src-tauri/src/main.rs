@@ -1277,6 +1277,28 @@ fn midi_export(window: tauri::WebviewWindow, state: State<'_, AppState>) -> Resu
     Ok(path)
 }
 
+/// Render the whole project to a file, for headless proofs: the same render the
+/// export dialog uses. Returns how many seconds it wrote.
+fn render_from_args(engine: &EngineHandle, path: &str) -> Result<f64, String> {
+    let project = engine.load_project()?;
+    let end = project
+        .clips
+        .iter()
+        .map(|clip| {
+            clip.start_beat
+                + if clip.kind == "midi" {
+                    clip.length_beats
+                } else {
+                    clip.duration_sec * project.tempo / 60.0
+                }
+        })
+        .fold(0.0f64, f64::max)
+        .max(4.0);
+    let rendered = engine.render(&project, end)?;
+    spicylab_engine::export::encode(&rendered, std::path::Path::new(path), "wav", 24, 0)?;
+    Ok(rendered.seconds)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
@@ -1290,6 +1312,7 @@ fn main() {
         .cloned();
     let open_path = project_arg(&args);
     let midi_in = arg_after(&args, "--midi-in");
+    let render_out = arg_after(&args, "--render");
     let midi_out = arg_after(&args, "--midi-out");
 
     let (wanted_device, wanted_buffer) = read_audio_settings();
@@ -1325,6 +1348,12 @@ fn main() {
                         project.clips.len()
                     ),
                     Err(error) => eprintln!("spicylab: --midi-in failed: {error}"),
+                }
+            }
+            if let Some(path) = &render_out {
+                match render_from_args(&engine, path) {
+                    Ok(seconds) => println!("spicylab: rendered {seconds:.3} seconds to {path}"),
+                    Err(error) => eprintln!("spicylab: --render failed: {error}"),
                 }
             }
             if let Some(path) = &midi_out {

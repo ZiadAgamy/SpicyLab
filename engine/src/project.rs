@@ -726,19 +726,34 @@ pub fn read_wav_f32(path: &Path) -> Result<(Vec<f32>, u32), String> {
     Ok((samples, rate))
 }
 
-impl Project {
-    /// The tempo segments in order: the project's own tempo from beat 0, then
-    /// every change after it. A change at or before the start is ignored, and a
-    /// change landing on another one replaces it.
-    pub fn tempo_segments(&self) -> Vec<(f64, f64)> {
-        let mut segments: Vec<(f64, f64)> = vec![(0.0, self.tempo.max(1.0))];
-        let mut changes = self.tempo_changes.clone();
-        changes.sort_by(|a, b| {
+/// A project's tempos laid out over the timeline: the tempo in force from a
+/// beat, in order. The engine keeps a copy of this in its snapshot so the audio
+/// thread never has to lock the project.
+#[derive(Debug, Clone)]
+pub struct TempoMap {
+    segments: Vec<(f64, f64)>,
+}
+
+impl Default for TempoMap {
+    fn default() -> Self {
+        Self {
+            segments: vec![(0.0, 120.0)],
+        }
+    }
+}
+
+impl TempoMap {
+    /// Build the map from a project tempo and its changes. A change at or
+    /// before the start is ignored, and one landing on another replaces it.
+    pub fn new(tempo: f64, changes: &[TempoChange]) -> Self {
+        let mut segments: Vec<(f64, f64)> = vec![(0.0, tempo.clamp(20.0, 300.0))];
+        let mut sorted: Vec<&TempoChange> = changes.iter().collect();
+        sorted.sort_by(|a, b| {
             a.beat
                 .partial_cmp(&b.beat)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        for change in changes {
+        for change in sorted {
             if change.beat <= 0.0 || !(change.bpm > 0.0) {
                 continue;
             }
@@ -748,15 +763,20 @@ impl Project {
                 _ => segments.push((change.beat, bpm)),
             }
         }
-        segments
+        Self { segments }
+    }
+
+    /// The segments in order, each one starting at a beat.
+    pub fn segments(&self) -> &[(f64, f64)] {
+        &self.segments
     }
 
     /// The tempo playing at this beat.
     pub fn tempo_at(&self, beat: f64) -> f64 {
-        let mut bpm = self.tempo.clamp(20.0, 300.0);
-        for (start, value) in self.tempo_segments() {
-            if beat + 1e-9 >= start {
-                bpm = value;
+        let mut bpm = self.segments.first().map(|s| s.1).unwrap_or(120.0);
+        for (start, value) in self.segments.iter() {
+            if beat + 1e-9 >= *start {
+                bpm = *value;
             } else {
                 break;
             }
@@ -771,24 +791,24 @@ impl Project {
         }
         let mut seconds = 0.0f64;
         let mut from = 0.0f64;
-        let mut bpm = self.tempo.clamp(20.0, 300.0);
-        for (start, value) in self.tempo_segments() {
-            if beat <= start {
+        let mut bpm = self.segments.first().map(|s| s.1).unwrap_or(120.0);
+        for (start, value) in self.segments.iter() {
+            if beat <= *start {
                 break;
             }
             seconds += (start - from) * 60.0 / bpm;
-            from = start;
-            bpm = value;
+            from = *start;
+            bpm = *value;
         }
         seconds + (beat - from) * 60.0 / bpm
     }
 
     /// The beat that falls this many seconds into the timeline.
     pub fn beat_at(&self, seconds: f64) -> f64 {
-        let segments = self.tempo_segments();
         let mut elapsed = 0.0f64;
-        for (index, (start, bpm)) in segments.iter().enumerate() {
-            let span = segments
+        for (index, (start, bpm)) in self.segments.iter().enumerate() {
+            let span = self
+                .segments
                 .get(index + 1)
                 .map(|next| next.0 - start)
                 .unwrap_or(f64::INFINITY);
@@ -798,7 +818,36 @@ impl Project {
             }
             elapsed += length;
         }
-        segments.last().map(|(start, _)| *start).unwrap_or(0.0)
+        self.segments.last().map(|(start, _)| *start).unwrap_or(0.0)
+    }
+}
+
+impl Project {
+    /// This project's tempos as a map the engine can carry.
+    pub fn tempo_map(&self) -> TempoMap {
+        TempoMap::new(self.tempo, &self.tempo_changes)
+    }
+
+    /// The tempo segments in order: the project's own tempo from beat 0, then
+    /// every change after it. A change at or before the start is ignored, and a
+    /// change landing on another one replaces it.
+    pub fn tempo_segments(&self) -> Vec<(f64, f64)> {
+        self.tempo_map().segments().to_vec()
+    }
+
+    /// The tempo playing at this beat.
+    pub fn tempo_at(&self, beat: f64) -> f64 {
+        self.tempo_map().tempo_at(beat)
+    }
+
+    /// How many seconds from the start of the timeline this beat falls at.
+    pub fn seconds_at(&self, beat: f64) -> f64 {
+        self.tempo_map().seconds_at(beat)
+    }
+
+    /// The beat that falls this many seconds into the timeline.
+    pub fn beat_at(&self, seconds: f64) -> f64 {
+        self.tempo_map().beat_at(seconds)
     }
 }
 

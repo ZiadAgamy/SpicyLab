@@ -275,6 +275,9 @@ struct TrackPlan {
 
 struct Snapshot {
     time_sig: [u32; 2],
+    /// The project's tempos, so the audio thread can turn frames into beats
+    /// without touching the project.
+    tempo: project::TempoMap,
     tracks: Vec<TrackPlan>,
     media: HashMap<String, Arc<Vec<f32>>>,
     master_fx: fx::FxSet,
@@ -284,6 +287,7 @@ impl Snapshot {
     fn empty() -> Self {
         Self {
             time_sig: [4, 4],
+            tempo: project::TempoMap::default(),
             tracks: Vec::new(),
             media: HashMap::new(),
             master_fx: fx::FxSet::default(),
@@ -1156,7 +1160,7 @@ impl EngineHandle {
         let bpm = project.tempo.max(1.0);
         let sec_per_beat = 60.0 / bpm;
         let master_gain = project.master_gain;
-        let total_frames = ((end_beat.max(0.0) * sec_per_beat) * sr as f64).ceil() as usize;
+        let total_frames = (project.seconds_at(end_beat.max(0.0)) * sr as f64).ceil() as usize;
         let block = 512usize;
         let mut dsp_map: HashMap<String, TrackDsp> = HashMap::new();
         let mut meters: HashMap<String, f32> = HashMap::new();
@@ -1672,6 +1676,7 @@ impl EngineHandle {
         let master_fx = fx::build_fx(&project.master_fx);
         *self.shared.snapshot.lock().unwrap() = Arc::new(Snapshot {
             time_sig: project.time_sig,
+            tempo: project.tempo_map(),
             tracks,
             media,
             master_fx,
@@ -2289,6 +2294,12 @@ fn mix_tracks(
     right: &mut Vec<f32>,
 ) {
     let _ = frames;
+    let _ = sec_per_beat;
+    // Where a stretch of frames falls on the timeline. With one tempo this is
+    // the straight line it always was; with tempo changes the seconds are read
+    // back through the map, so a change moves everything after it.
+    let anchor_seconds = snapshot.tempo.seconds_at(anchor_beats);
+    let beat_at_frame = |frame: u64| snapshot.tempo.beat_at(anchor_seconds + frame as f64 / sr as f64);
             // One stereo scratch pair for channels that route somewhere, and
             // one accumulator per bus. Both are made once per block.
             // Sized to the scratch buffer, not to this block: an offline render
@@ -2333,8 +2344,7 @@ fn mix_tracks(
                 }
                 if playing {
                     for (index, sample) in mono.iter_mut().enumerate() {
-                        let beat = anchor_beats
-                            + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
+                        let beat = beat_at_frame(base + index as u64);
                         for note in &plan.notes {
                             let held = beat >= note.start_beat && beat < note.end_beat;
                             let slot = note.note as usize;
@@ -2505,7 +2515,7 @@ fn mix_tracks(
                 // render that plays in its place already went through it.
                 let fx_set = match &plan.fx_lane {
                     Some((kind, knob, lane)) => {
-                        let beat = anchor_beats + base as f64 / sr as f64 / sec_per_beat;
+                        let beat = beat_at_frame(base);
                         match lane_value(lane, beat)
                             .and_then(|value| fx::with_knob(&plan.fx, kind, knob, value))
                         {
@@ -2547,8 +2557,7 @@ fn mix_tracks(
                     let (l, r) = if automated {
                         // Automation is followed sample by sample, so a ramp is
                         // a ramp and not a staircase of blocks.
-                        let beat = anchor_beats
-                            + (base + index as u64) as f64 / sr as f64 / sec_per_beat;
+                        let beat = beat_at_frame(base + index as u64);
                         let gain = match lane_value(&plan.gain_lane, beat) {
                             Some(value) => plan.gain * value.clamp(0.0, 2.0) * master_gain,
                             None => gain,
