@@ -186,3 +186,12 @@ export function formatDb(db: number): string {
   if (!Number.isFinite(db) || db <= -59.9) return "-inf dB";
   return `${db.toFixed(1)} dB`;
 }
+
+/** Hardware MIDI input: the machine's sequencer ports. */
+export const midiPorts = () => invoke<string[]>("midi_ports");
+/** Listen to one MIDI input port. Notes arrive as `midi-note` events. */
+export const midiConnect = (port: string) => invoke<string>("midi_connect", { port });
+export const midiDisconnect = () => invoke<void>("midi_disconnect");
+/** A note with the velocity it was played at, 0-127. */
+export const noteOnVel = (trackId: string, note: number, velocity: number) =>
+  invoke<void>("note_on_vel", { trackId, note, velocity });

@@ -3967,3 +3967,62 @@ select,
     opacity: 0.35;
   }
 }
+
+/* Hardware MIDI input strip, above the on-screen keyboard. */
+.midi-in {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid #2a2825;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+.mi-k {
+  color: #8d867a;
+}
+.mi-select {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #1b1917;
+  color: #e8e1d4;
+  border: 1px solid #33302c;
+  border-radius: 3px;
+  padding: 3px 6px;
+  font: inherit;
+  min-width: 240px;
+}
+.mi-select:disabled {
+  color: #8d867a;
+}
+.mi-btn {
+  background: #1b1917;
+  color: #c9c2b4;
+  border: 1px solid #33302c;
+  border-radius: 3px;
+  padding: 3px 8px;
+  font: inherit;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.mi-btn:hover {
+  border-color: #d9382f;
+  color: #e8e1d4;
+}
+.mi-v {
+  color: #8d867a;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.dbody-keys-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.mi-select:disabled {
+  background: #1b1917;
+  color: #8d867a;
+  opacity: 1;
+}

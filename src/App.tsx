@@ -791,6 +791,29 @@ export default function App() {
     };
   }, [dockTab, project?.tracks, selectedTrack, noteOn, noteOff]);
 
+  // Notes from a hardware MIDI keyboard play the selected instrument, with the
+  // velocity they were struck at. Released notes always let go, even after the
+  // device disappears.
+  useEffect(() => {
+    const off = listen<{ note: number; velocity: number; on: boolean }>("midi-note", (event) => {
+      const track = project?.tracks.find(
+        (item) => item.id === selectedTrack && item.kind === "instrument"
+      );
+      if (!track) return;
+      const { note, velocity, on } = event.payload;
+      if (on) {
+        setHeldNotes((prev) => (prev.includes(note) ? prev : [...prev, note]));
+        void api.noteOnVel(track.id, note, velocity).catch(() => undefined);
+      } else {
+        setHeldNotes((prev) => prev.filter((item) => item !== note));
+        noteOff(track.id, note);
+      }
+    });
+    return () => {
+      void off.then((fn) => fn());
+    };
+  }, [project?.tracks, selectedTrack, noteOff]);
+
   const runExport = useCallback(
     async (format: string, bitDepth: number, bitrateKbps: number, stems: boolean) => {
       try {

@@ -452,6 +452,7 @@ struct NoteEvent {
     track_id: String,
     note: u8,
     on: bool,
+    vel: f32,
 }
 
 struct Shared {
@@ -808,6 +809,7 @@ impl EngineHandle {
                 track_id: String::new(),
                 note: 255,
                 on: false,
+                vel: 0.0,
             });
         }
     }
@@ -823,6 +825,7 @@ impl EngineHandle {
                 track_id: String::new(),
                 note: 255,
                 on: false,
+                vel: 0.0,
             });
         }
     }
@@ -893,11 +896,18 @@ impl EngineHandle {
     }
 
     pub fn note_on(&self, track_id: &str, note: u8) {
+        self.note_on_vel(track_id, note, 1.0);
+    }
+
+    /// A note with the velocity it was struck at, 0.0 to 1.0.
+    pub fn note_on_vel(&self, track_id: &str, note: u8, vel: f32) {
+        let vel = if vel.is_finite() { vel.clamp(0.05, 1.0) } else { 1.0 };
         if let Ok(mut notes) = self.shared.notes.lock() {
             notes.push(NoteEvent {
                 track_id: track_id.to_string(),
                 note,
                 on: true,
+                vel,
             });
         }
     }
@@ -908,6 +918,7 @@ impl EngineHandle {
                 track_id: track_id.to_string(),
                 note,
                 on: false,
+                vel: 0.0,
             });
         }
     }
@@ -2508,7 +2519,7 @@ where
                         if event.on {
                             let freq = 440.0
                                 * 2f32.powf((event.note as f32 - 69.0) / 12.0);
-                            entry.note_on(event.note, freq, 1.0);
+                            entry.note_on(event.note, freq, event.vel.max(0.05));
                         } else {
                             entry.note_off(event.note);
                         }
@@ -2516,7 +2527,7 @@ where
                             if let Ok(mut inst) = slot.try_lock() {
                                 if inst.info.instrument {
                                     if event.on {
-                                        inst.note_on(event.note, 100);
+                                        inst.note_on(event.note, (event.vel * 127.0).round().clamp(1.0, 127.0) as u8);
                                     } else {
                                         inst.note_off(event.note);
                                     }

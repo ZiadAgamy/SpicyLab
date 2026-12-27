@@ -18,6 +18,7 @@ import type { ApplyTarget } from "./ClipEditor";
 import type { SpicyDevice, SpicyEffect } from "../lib/devices";
 import InstrumentPanel from "./InstrumentPanel";
 import PianoRoll from "./PianoRoll";
+import MidiIn from "./MidiIn";
 
 export type DockTab = "mixer" | "keys" | "piano" | "browser";
 
@@ -283,6 +284,7 @@ export default function Mixer({
         )}
         {tab === "keys" && instrument && (
           <div className="dbody-keys-wrap">
+          <MidiIn />
           <div className="dbody-keys">
             <InstrumentPanel
               track={instrument}

@@ -7,6 +7,8 @@ use spicylab_engine::{
 };
 use tauri::{Emitter, Manager, State};
 
+mod midi;
+
 struct AppState {
     engine: Option<EngineHandle>,
     error: Option<String>,
@@ -245,6 +247,13 @@ fn mixer_state(state: State<'_, AppState>) -> Result<MixerState, String> {
 #[tauri::command]
 fn note_on(track_id: String, note: u8, state: State<'_, AppState>) -> Result<(), String> {
     state.engine()?.note_on(&track_id, note);
+    Ok(())
+}
+
+#[tauri::command]
+fn note_on_vel(track_id: String, note: u8, state: State<'_, AppState>, velocity: u8,
+) -> Result<(), String> {
+    state.engine()?.note_on_vel(&track_id, note, velocity as f32 / 127.0);
     Ok(())
 }
 
@@ -959,7 +968,9 @@ fn main() {
             }
         }))
         .manage(state)
+        .manage(midi::MidiState::new())
         .setup(|app| {
+            midi::watch(app.handle().clone());
             let path = match app.state::<AppState>().engine() {
                 Ok(engine) => engine.project_path(),
                 Err(_) => spicylab_engine::default_project_path(),
@@ -1045,6 +1056,10 @@ fn main() {
             update_apply,
             note_on,
             note_off,
+            note_on_vel,
+            midi::midi_ports,
+            midi::midi_connect,
+            midi::midi_disconnect,
             set_master_gain,
             set_loop,
             loop_region,
