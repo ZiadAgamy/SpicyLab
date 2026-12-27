@@ -950,11 +950,12 @@ impl EngineHandle {
         };
         let frames = self.shared.play_frames.load(Ordering::Relaxed);
         let sr = self.status.sample_rate as f64;
+        let tempo_map = self.shared.snapshot.lock().unwrap().tempo.clone();
         let mut clock = self.shared.clock.lock().unwrap();
-        let beats = clock.anchor_beats
-            + frames.saturating_sub(clock.anchor_frames) as f64 / sr * clock.bpm / 60.0;
+        let seconds = tempo_map.seconds_at(clock.anchor_beats)
+            + frames.saturating_sub(clock.anchor_frames) as f64 / sr;
         clock.anchor_frames = frames;
-        clock.anchor_beats = beats;
+        clock.anchor_beats = tempo_map.beat_at(seconds);
         clock.bpm = bpm;
         bpm
     }
@@ -1391,21 +1392,28 @@ impl EngineHandle {
     pub fn state(&self) -> TransportState {
         let frames = self.shared.play_frames.load(Ordering::Relaxed);
         let sr = self.status.sample_rate as f64;
-        let (bpm, beats) = {
-            let clock = self.shared.clock.lock().unwrap();
-            let beats = clock.anchor_beats
-                + frames.saturating_sub(clock.anchor_frames) as f64 / sr * clock.bpm / 60.0;
-            (clock.bpm, beats)
+        // The playhead is kept in beats; the map turns the frames since the
+        // anchor into seconds and those back into beats, so a tempo change
+        // moves the readout exactly as it moves the sound.
+        let (tempo_map, time_sig) = {
+            let snapshot = self.shared.snapshot.lock().unwrap();
+            (snapshot.tempo.clone(), snapshot.time_sig)
         };
+        let beats = {
+            let clock = self.shared.clock.lock().unwrap();
+            let seconds = tempo_map.seconds_at(clock.anchor_beats)
+                + frames.saturating_sub(clock.anchor_frames) as f64 / sr;
+            tempo_map.beat_at(seconds)
+        };
+        let bpm = tempo_map.tempo_at(beats);
         let peak = f32::from_bits(self.shared.peak_bits.load(Ordering::Relaxed));
-        let time_sig = self.shared.snapshot.lock().unwrap().time_sig;
         let bpb = beats_per_bar(time_sig);
         let bar = (beats / bpb).floor();
         let pulse = (beats - bar * bpb) * (time_sig[1].max(1) as f64 / 4.0);
 
         TransportState {
             playing: self.shared.playing.load(Ordering::Relaxed),
-            seconds: beats * 60.0 / bpm,
+            seconds: tempo_map.seconds_at(beats),
             beats,
             bars: bar as u32 + 1,
             beat_in_bar: pulse.floor() as u32 + 1,
@@ -2688,11 +2696,15 @@ where
             let tone = playing && state.test_tone.load(Ordering::Relaxed);
             let frames = data.len() / channels;
             let snapshot = state.snapshot.lock().unwrap().clone();
-            let (mut anchor_beats, bpm) = {
-                let clock = state.clock.lock().unwrap();
-                (clock.anchor_beats, clock.bpm)
-            };
+            let mut anchor_beats = state.clock.lock().unwrap().anchor_beats;
             let base = state.play_frames.load(Ordering::Relaxed);
+            // Where this block starts on the timeline, read through the tempo
+            // map, and the tempo in force there: a change moves the click and
+            // everything else scheduled from this block.
+            let block_beat = snapshot
+                .tempo
+                .beat_at(snapshot.tempo.seconds_at(anchor_beats) + base as f64 / sr as f64);
+            let bpm = snapshot.tempo.tempo_at(block_beat);
             let sec_per_beat = 60.0 / bpm;
             let count_len = state.count_in_len.load(Ordering::Relaxed);
             let frames_per_beat = sr as f64 * sec_per_beat;
@@ -2710,7 +2722,7 @@ where
                 let loop_end = f64::from_bits(state.loop_end_bits.load(Ordering::Relaxed));
                 let span = loop_end - loop_start;
                 if span > 0.01 {
-                    let now = anchor_beats + base as f64 / sr as f64 / sec_per_beat;
+                    let now = block_beat;
                     if now >= loop_end {
                         let wrapped = loop_start + (now - loop_start) % span;
                         {
