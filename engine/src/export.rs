@@ -48,11 +48,25 @@ pub fn encode_with_meta(
     bitrate_kbps: u32,
     meta: Option<&crate::project::ProjectMeta>,
 ) -> Result<ExportReport, String> {
+    if format == "opus" {
+        // The tags live inside the ogg pages, so they are written with the
+        // audio rather than patched in afterwards.
+        let comments = meta.map(vorbis_comments).unwrap_or_default();
+        crate::opus_out::write_opus_tagged(rendered, path, bitrate_kbps, &comments)?;
+        let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        return Ok(ExportReport {
+            path: path.display().to_string(),
+            bytes,
+            seconds: rendered.seconds,
+            sample_rate: rendered.sample_rate,
+        });
+    }
     let report = encode(rendered, path, format, bit_depth, bitrate_kbps)?;
     if let Some(meta) = meta {
         match format {
             "wav" => tag_wav(path, meta)?,
             "mp3" => tag_mp3(path, meta)?,
+            "flac" => tag_flac(path, meta)?,
             _ => {}
         }
     }
@@ -120,6 +134,165 @@ fn tag_wav(path: &Path, meta: &crate::project::ProjectMeta) -> Result<(), String
     let riff_len = (bytes.len() - 8) as u32;
     bytes[4..8].copy_from_slice(&riff_len.to_le_bytes());
     std::fs::write(path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// Plain base64, for the picture entry in a Vorbis comment.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[(triple >> 18) as usize & 0x3F] as char);
+        out.push(ALPHABET[(triple >> 12) as usize & 0x3F] as char);
+        out.push(if chunk.len() > 1 {
+            ALPHABET[(triple >> 6) as usize & 0x3F] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHABET[triple as usize & 0x3F] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// The details as Vorbis comment pairs, with the cover as the standard
+/// METADATA_BLOCK_PICTURE entry so flac, ogg and opus players all show it.
+fn vorbis_comments(meta: &crate::project::ProjectMeta) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vorbis_fields(meta)
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect();
+    if let Some(picture) = flac_picture(&meta.cover) {
+        out.push(("METADATA_BLOCK_PICTURE".to_string(), base64(&picture)));
+    }
+    out
+}
+
+/// The details as Vorbis comment entries, which is what flac, ogg and opus
+/// all read.
+fn vorbis_fields(meta: &crate::project::ProjectMeta) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    let mut push = |key: &'static str, value: &str| {
+        let text = value.trim();
+        if !text.is_empty() {
+            out.push((key, text.to_string()));
+        }
+    };
+    push("TITLE", &meta.title);
+    push("ARTIST", &meta.artist);
+    push("ALBUM", &meta.album);
+    push("GENRE", &meta.genre);
+    out
+}
+
+/// A Vorbis comment body: vendor, then one KEY=value per entry.
+fn vorbis_comment(fields: &[(&'static str, String)]) -> Vec<u8> {
+    let vendor = b"SpicyLab";
+    let mut body = Vec::new();
+    body.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+    body.extend_from_slice(vendor);
+    body.extend_from_slice(&(fields.len() as u32).to_le_bytes());
+    for (key, value) in fields {
+        let entry = format!("{key}={value}");
+        body.extend_from_slice(&(entry.len() as u32).to_le_bytes());
+        body.extend_from_slice(entry.as_bytes());
+    }
+    body
+}
+
+/// The picture's width and height, read from a PNG header when there is one.
+fn image_size(bytes: &[u8]) -> (u32, u32) {
+    if bytes.len() > 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
+        let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        (width, height)
+    } else {
+        (0, 0)
+    }
+}
+
+/// A FLAC PICTURE block body, with the cover as the front picture.
+fn flac_picture(cover: &str) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(cover).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let lower = cover.to_ascii_lowercase();
+    let mime = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else {
+        "image/jpeg"
+    };
+    let (width, height) = image_size(&bytes);
+    let mut body = Vec::new();
+    body.extend_from_slice(&3u32.to_be_bytes()); // front cover
+    body.extend_from_slice(&(mime.len() as u32).to_be_bytes());
+    body.extend_from_slice(mime.as_bytes());
+    body.extend_from_slice(&0u32.to_be_bytes()); // empty description
+    body.extend_from_slice(&width.to_be_bytes());
+    body.extend_from_slice(&height.to_be_bytes());
+    body.extend_from_slice(&24u32.to_be_bytes()); // colour depth
+    body.extend_from_slice(&0u32.to_be_bytes()); // not indexed
+    body.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    body.extend_from_slice(&bytes);
+    Some(body)
+}
+
+/// Put the details in a FLAC as its Vorbis comment block, and the cover as a
+/// picture block. The audio frames are copied across untouched.
+fn tag_flac(path: &Path, meta: &crate::project::ProjectMeta) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if bytes.len() < 8 || &bytes[0..4] != b"fLaC" {
+        return Err(format!("{} is not a flac", path.display()));
+    }
+    let mut pos = 4;
+    let mut blocks: Vec<(u8, Vec<u8>)> = Vec::new();
+    while pos + 4 <= bytes.len() {
+        let header = bytes[pos];
+        let last = header & 0x80 != 0;
+        let kind = header & 0x7F;
+        let len = ((bytes[pos + 1] as usize) << 16)
+            | ((bytes[pos + 2] as usize) << 8)
+            | bytes[pos + 3] as usize;
+        if pos + 4 + len > bytes.len() {
+            return Err(format!("{} has a truncated metadata block", path.display()));
+        }
+        blocks.push((kind, bytes[pos + 4..pos + 4 + len].to_vec()));
+        pos += 4 + len;
+        if last {
+            break;
+        }
+    }
+    let audio = &bytes[pos..];
+    // Replace anything we wrote before, and leave the encoder's own blocks alone.
+    blocks.retain(|(kind, _)| *kind != 4 && *kind != 6);
+    let fields = vorbis_fields(meta);
+    if !fields.is_empty() {
+        blocks.push((4, vorbis_comment(&fields)));
+    }
+    if let Some(picture) = flac_picture(&meta.cover) {
+        blocks.push((6, picture));
+    }
+    let mut out = Vec::with_capacity(bytes.len() + 1024);
+    out.extend_from_slice(b"fLaC");
+    for (index, (kind, body)) in blocks.iter().enumerate() {
+        let last = index + 1 == blocks.len();
+        out.push(if last { 0x80 | kind } else { *kind });
+        out.push(((body.len() >> 16) & 0xFF) as u8);
+        out.push(((body.len() >> 8) & 0xFF) as u8);
+        out.push((body.len() & 0xFF) as u8);
+        out.extend_from_slice(body);
+    }
+    out.extend_from_slice(audio);
+    std::fs::write(path, &out).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 /// One ID3v2.3 text frame, UTF-16 so any name survives.

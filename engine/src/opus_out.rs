@@ -184,7 +184,26 @@ impl<W: Write> OggWriter<W> {
 }
 
 /// Stereo Ogg Opus at 48 kHz, `bitrate_kbps` per second across both channels.
+/// Write an Opus file with the project's details in its tags packet.
+pub fn write_opus_tagged(
+    rendered: &Rendered,
+    path: &Path,
+    bitrate_kbps: u32,
+    comments: &[(String, String)],
+) -> Result<(), String> {
+    write_opus_with(rendered, path, bitrate_kbps, comments)
+}
+
 pub fn write_opus(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result<(), String> {
+    write_opus_with(rendered, path, bitrate_kbps, &[])
+}
+
+fn write_opus_with(
+    rendered: &Rendered,
+    path: &Path,
+    bitrate_kbps: u32,
+    comments: &[(String, String)],
+) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
@@ -236,7 +255,12 @@ pub fn write_opus(rendered: &Rendered, path: &Path, bitrate_kbps: u32) -> Result
     tags.extend_from_slice(b"OpusTags");
     tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
     tags.extend_from_slice(vendor);
-    tags.extend_from_slice(&0u32.to_le_bytes());
+    tags.extend_from_slice(&(comments.len() as u32).to_le_bytes());
+    for (key, value) in comments {
+        let entry = format!("{key}={value}");
+        tags.extend_from_slice(&(entry.len() as u32).to_le_bytes());
+        tags.extend_from_slice(entry.as_bytes());
+    }
 
     let file =
         std::fs::File::create(path).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
