@@ -40,6 +40,20 @@ fn beats_per_bar(time_sig: [u32; 2]) -> f64 {
 }
 const PPQ: f64 = 960.0;
 const REQUESTED_PERIOD: u32 = 512;
+/// The buffer size the user picked, when they picked one. Read once when the
+/// stream is opened, so a change takes effect the next time the engine starts.
+static REQUESTED_PERIOD_OVERRIDE: AtomicU32 = AtomicU32::new(0);
+/// A one-line explanation of an audio fallback, shown in the setup panel.
+static AUDIO_NOTICE: Mutex<Option<String>> = Mutex::new(None);
+
+fn requested_period() -> u32 {
+    let chosen = REQUESTED_PERIOD_OVERRIDE.load(Ordering::Relaxed);
+    if chosen == 0 {
+        REQUESTED_PERIOD
+    } else {
+        chosen
+    }
+}
 const MAX_VOICES: usize = 16;
 const DELAY_SECONDS: f32 = 2.0;
 /// Ceiling on one take: ten minutes at the capture rate.
@@ -638,7 +652,7 @@ impl Engine {
             .map_err(|e| format!("device '{device_name}' has no output config: {e}"))?;
         let format = supported.sample_format();
         let mut config = supported.config();
-        config.buffer_size = BufferSize::Fixed(REQUESTED_PERIOD);
+        config.buffer_size = BufferSize::Fixed(requested_period());
 
         let shared = Arc::new(Shared {
             playing: AtomicBool::new(false),
@@ -759,6 +773,55 @@ impl Engine {
 
 /// Open the device and keep it running on a dedicated thread for the life of
 /// the process, returning the handle the app talks to.
+/// Start the engine on a chosen output device and buffer size. A device that
+/// is no longer there falls back to the system default and says so, rather
+/// than leaving the app silent with no explanation.
+pub fn start_with(device: Option<String>, period: u32) -> Result<EngineHandle, String> {
+    if period > 0 {
+        REQUESTED_PERIOD_OVERRIDE.store(period, Ordering::Relaxed);
+    }
+    let wanted = device.clone();
+    match spawn_engine(wanted.clone()) {
+        Ok(handle) => Ok(handle),
+        Err(error) => match wanted {
+            Some(name) => {
+                let note = format!("\"{name}\" would not open ({error}); using the system default");
+                eprintln!("spicylab: {note}");
+                *AUDIO_NOTICE.lock().unwrap() = Some(note);
+                spawn_engine(None)
+            }
+            None => Err(error),
+        },
+    }
+}
+
+/// The last thing worth telling the user about the audio device, if anything.
+pub fn audio_notice() -> Option<String> {
+    AUDIO_NOTICE.lock().unwrap().clone()
+}
+
+fn spawn_engine(device: Option<String>) -> Result<EngineHandle, String> {
+    let (tx, rx) = std::sync::mpsc::channel::<Result<EngineHandle, String>>();
+    std::thread::Builder::new()
+        .name("spicylab-audio".to_string())
+        .spawn(move || match Engine::open(device) {
+            Ok(engine) => {
+                let handle = engine.handle();
+                let _ = tx.send(Ok(handle));
+                let _keep_alive = engine;
+                loop {
+                    std::thread::park();
+                }
+            }
+            Err(error) => {
+                let _ = tx.send(Err(error));
+            }
+        })
+        .map_err(|error| format!("could not start the audio thread: {error}"))?;
+    rx.recv()
+        .map_err(|error| format!("the audio thread did not answer: {error}"))?
+}
+
 pub fn start() -> Result<EngineHandle, String> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<EngineHandle, String>>();
 
@@ -2021,6 +2084,18 @@ fn make_stream(
     built.map_err(|e| format!("could not build output stream: {e}"))
 }
 
+/// The playback devices this machine offers, for the output picker.
+pub fn list_output_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    let mut names: Vec<String> = host
+        .output_devices()
+        .map(|list| list.filter_map(|device| device.name().ok()).collect())
+        .unwrap_or_default();
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup();
+    names
+}
+
 /// The capture devices this machine offers, for the input picker.
 pub fn list_input_devices() -> Vec<String> {
     let host = cpal::default_host();
@@ -2091,7 +2166,7 @@ fn open_input(
         .map_err(|e| format!("input '{name}' has no capture config: {e}"))?;
     let format = supported.sample_format();
     let mut config = supported.config();
-    config.buffer_size = BufferSize::Fixed(REQUESTED_PERIOD);
+    config.buffer_size = BufferSize::Fixed(requested_period());
     let built = match format {
         SampleFormat::F32 => build_input::<f32>(&device, &config, shared),
         SampleFormat::I16 => build_input::<i16>(&device, &config, shared),

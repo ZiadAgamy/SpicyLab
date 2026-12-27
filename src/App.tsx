@@ -2209,8 +2209,8 @@ export default function App() {
       label: "Options",
       items: [
         { label: "Setup wizard", onSelect: () => setSetupOpen(true), hint: "Audio, library and a starting project" },
-        { label: "Audio device", disabled: true, hint: "Not built yet: device picker in settings" },
-        { label: "Buffer size", disabled: true, hint: "Not built yet: settings panel" },
+        { label: "Audio device", onSelect: () => setSetupOpen(true), hint: "Output device, buffer size and the microphone" },
+        { label: "Buffer size", onSelect: () => setSetupOpen(true), hint: "Audio block size, with the output device" },
         { label: "Mic input", onSelect: () => openOptions("audio"), hint: "Which capture device recording uses" },
         { label: "Metronome", onSelect: () => void setMetronome(!(transport?.metronome ?? false)) },
         { label: "Preferences…", onSelect: () => openOptions("menubar"), hint: "Menu bar shape and position, audio input, timeline zoom" },

@@ -3009,6 +3009,17 @@ select,
   border-color: var(--bone);
   color: #1a1918;
 }
+.setup-select {
+  background: #1b1a18;
+  color: var(--bone);
+  border: 1px solid #3a3733;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+  min-width: 220px;
+}
+
 .setup-note {
   font-size: 10.5px;
   color: var(--txt3);

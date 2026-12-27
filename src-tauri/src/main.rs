@@ -24,6 +24,59 @@ impl AppState {
     }
 }
 
+/// Where the audio choice is kept, so it survives a restart.
+fn audio_settings_path() -> std::path::PathBuf {
+    let base = std::env::var("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+            std::path::PathBuf::from(home).join(".config")
+        });
+    base.join("spicylab").join("audio.json")
+}
+
+/// The device and buffer the user last chose: (device, buffer frames).
+fn read_audio_settings() -> (Option<String>, u32) {
+    let text = std::fs::read_to_string(audio_settings_path()).unwrap_or_default();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    let device = value
+        .get("device")
+        .and_then(|item| item.as_str())
+        .map(|item| item.to_string())
+        .filter(|item| !item.is_empty());
+    let buffer = value
+        .get("buffer")
+        .and_then(|item| item.as_u64())
+        .unwrap_or(0) as u32;
+    (device, buffer)
+}
+
+#[tauri::command]
+fn list_output_devices() -> Result<Vec<String>, String> {
+    Ok(spicylab_engine::list_output_devices())
+}
+
+#[tauri::command]
+fn audio_notice() -> Option<String> {
+    spicylab_engine::audio_notice()
+}
+
+/// Save the choice. It is applied the next time the engine starts, which is
+/// what the setup panel says next to the picker.
+#[tauri::command]
+fn save_audio_settings(device: Option<String>, buffer: u32) -> Result<(), String> {
+    let path = audio_settings_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    let body = serde_json::json!({
+        "device": device.unwrap_or_default(),
+        "buffer": buffer,
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&body).unwrap_or_default())
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
 #[tauri::command]
 fn engine_status(state: State<'_, AppState>) -> Result<EngineStatus, String> {
     state.engine().map(|engine| engine.status())
@@ -912,7 +965,8 @@ fn main() {
         .cloned();
     let open_path = project_arg(&args);
 
-    let state = match spicylab_engine::start() {
+    let (wanted_device, wanted_buffer) = read_audio_settings();
+    let state = match spicylab_engine::start_with(wanted_device, wanted_buffer) {
         Ok(engine) => {
             let status = engine.status();
             println!(
@@ -1049,6 +1103,9 @@ fn main() {
             vst_set_enabled,
             input_info,
             list_input_devices,
+            list_output_devices,
+            audio_notice,
+            save_audio_settings,
             set_input_device,
             record_start,
             record_stop,

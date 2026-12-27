@@ -153,6 +153,13 @@ export const listInputDevices = () => invoke<string[]>("list_input_devices");
 /** Switch the capture device. null means the system default. */
 export const setInputDevice = (name: string | null) =>
   invoke<InputInfo | null>("set_input_device", { name });
+/** Every playback device the machine offers, by name. */
+export const listOutputDevices = () => invoke<string[]>("list_output_devices");
+/** A one-line note when the chosen output device had to be replaced. */
+export const audioNotice = () => invoke<string | null>("audio_notice");
+/** Save the output device and buffer size; the engine applies it on next start. */
+export const saveAudioSettings = (device: string | null, buffer: number) =>
+  invoke<void>("save_audio_settings", { device, buffer });
 export const recordStart = (trackId: string, countInBars = 0) =>
   invoke<void>("record_start", { trackId, countInBars });
 export const cancelCountIn = () => invoke<void>("cancel_count_in");

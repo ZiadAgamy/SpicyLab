@@ -49,8 +49,8 @@ const STEPS = ["Audio", "Library", "Start"] as const;
 /**
  * First-run setup: what the engine is doing, which plugins appear in the
  * browser, and what the project starts with. Every control here is real; the
- * output device and buffer size are shown read-only because the engine takes
- * them from the system for now.
+ * output device and buffer size come from the engine and are kept for the next
+ * start, which is when the engine opens the device again.
  */
 export default function SetupWizard({ open, onClose, emptyProject, onStart }: Props) {
   const [step, setStep] = useState(0);
@@ -60,10 +60,33 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
   const [chosenDevices, setChosenDevices] = useState<Record<string, boolean>>({});
   const [start, setStart] = useState<TrackKind | null>("instrument");
   const [tone, setTone] = useState(false);
+  // Audio: what the machine offers, what he picked, and what is saved.
+  const [outputs, setOutputs] = useState<string[]>([]);
+  const [outDevice, setOutDevice] = useState<string>("");
+  const [buffer, setBuffer] = useState<number>(512);
+  const [audioSaved, setAudioSaved] = useState<string>("");
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    api.engineStatus().then(setStatus).catch(() => undefined);
+    api
+      .engineStatus()
+      .then((live) => {
+        setStatus(live);
+        // The engine reports the device and buffer it actually opened, so the
+        // pickers start on the real values rather than on defaults.
+        if (live.device) setOutDevice(live.device);
+        if (live.period_frames) setBuffer(live.period_frames);
+      })
+      .catch(() => undefined);
+    api
+      .listOutputDevices()
+      .then((list) => setOutputs(list))
+      .catch(() => undefined);
+    api
+      .audioNotice()
+      .then((note) => setNotice(note))
+      .catch(() => undefined);
     api
       .vstScan()
       .then((list) => {
@@ -151,13 +174,42 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
               </p>
               <div className="setup-grid">
                 <span>Output</span>
-                <b>{status ? `${status.device} · ${status.host}` : "reading…"}</b>
+                <select
+                  className="setup-select"
+                  value={outDevice}
+                  onChange={(event) => {
+                    setOutDevice(event.target.value);
+                    setAudioSaved("");
+                  }}
+                  title="Which playback device the engine opens"
+                >
+                  <option value="">System default{status ? ` (${status.device})` : ""}</option>
+                  {outputs.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
                 <span>Sample rate</span>
                 <b>{status ? `${status.sample_rate} Hz` : "—"}</b>
                 <span>Channels</span>
                 <b>{status ? `${status.channels}` : "—"}</b>
                 <span>Buffer</span>
-                <b>{status ? `${status.period_frames} frames` : "—"}</b>
+                <select
+                  className="setup-select"
+                  value={String(buffer)}
+                  onChange={(event) => {
+                    setBuffer(Number(event.target.value));
+                    setAudioSaved("");
+                  }}
+                  title="Audio block size. Smaller is tighter, larger is safer."
+                >
+                  {[128, 256, 512, 1024, 2048].map((size) => (
+                    <option key={size} value={size}>
+                      {size} frames
+                    </option>
+                  ))}
+                </select>
                 <span>Capture</span>
                 <b>Change the microphone in Options → Mic input</b>
               </div>
@@ -174,10 +226,23 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
                   <Waveform size={12} weight={ACTION_WEIGHT} />
                   {tone ? "Stop test tone" : "Test tone"}
                 </button>
+                <button
+                  className="abtn"
+                  onClick={() => {
+                    void api
+                      .saveAudioSettings(outDevice === "" ? null : outDevice, buffer)
+                      .then(() => setAudioSaved("Saved. It applies the next time SpicyLab starts."))
+                      .catch((error) => setAudioSaved(String(error)));
+                  }}
+                  title="Keep this output device and buffer size"
+                >
+                  Save audio settings
+                </button>
                 <span className="setup-note">
-                  Output device and buffer size come from the system for now; choosing them by hand
-                  is not built yet.
+                  {audioSaved ||
+                    "The choice is kept with your settings and used the next time SpicyLab starts."}
                 </span>
+                {notice && <span className="setup-note">{notice}</span>}
               </div>
             </div>
           )}
