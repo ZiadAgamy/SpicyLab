@@ -4288,3 +4288,63 @@ select,
     font-size: 8.5px;
   }
 }
+
+/* ================= tempo lane ================= */
+/* A row above the channels for tempo changes: the height of the row is the
+   tempo, 40 bpm at the bottom and 200 at the top. */
+.tempo-lane {
+  position: relative;
+  height: 48px;
+  border-bottom: 1px solid var(--lane-line);
+  background: #171615;
+  cursor: crosshair;
+}
+.tempo-lane-name {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  font-family: var(--cond);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  color: var(--txt3);
+  pointer-events: none;
+}
+.tempo-point {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  background: var(--bone-dim);
+  border: 1px solid var(--line);
+  cursor: ew-resize;
+}
+.tempo-point:hover {
+  background: var(--red);
+  border-color: var(--red);
+}
+.tempo-point b {
+  position: absolute;
+  left: 11px;
+  top: -2px;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--txt2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tempo-spacer {
+  height: 48px;
+  flex: 0 0 48px;
+  display: flex;
+  align-items: flex-start;
+  padding: 4px 0 0 10px;
+  border-bottom: 1px solid var(--lane-line);
+  font-family: var(--cond);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--txt3);
+}

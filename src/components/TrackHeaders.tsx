@@ -121,6 +121,8 @@ export default function TrackHeaders({
         <span>{String(tracks.length).padStart(2, "0")}</span>
       </div>
 
+      <div className="tempo-spacer">Tempo</div>
+
       <div className="tracks-list" ref={listRef}>
         {tracks.map((track, index) => (
           <div

@@ -55,6 +55,12 @@ export type VstRef = {
   state?: string;
 };
 
+/** A tempo that starts at a beat and holds until the next change. */
+export type TempoChange = {
+  beat: number;
+  bpm: number;
+};
+
 export type Track = {
   id: string;
   name: string;
@@ -200,6 +206,8 @@ export type FxSlot = {
 export type Project = {
   name: string;
   tempo: number;
+  /** Tempo changes after the start. Empty plays at the project tempo throughout. */
+  tempo_changes?: TempoChange[];
   /** Project meter: beats per bar, and the note value that gets one beat.
    *  Older projects have none, and open as 4/4. */
   time_sig?: [number, number];

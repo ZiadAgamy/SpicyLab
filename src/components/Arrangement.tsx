@@ -11,6 +11,7 @@ import type { TransportState } from "../lib/api";
 import type {
   AutoParam,
   AutomationPoint,
+  TempoChange,
   Clip,
   Project,
   SnapMode,
@@ -60,6 +61,8 @@ type Props = {
   onZoom: (pxPerBeat: number) => void;
   /** Replace the points of the lane the track is showing. */
   onAutomation: (trackId: string, points: AutomationPoint[]) => void;
+  /** Replace the project's tempo changes. */
+  onTempoChanges: (changes: TempoChange[]) => void;
   /** Point the lane at another parameter. */
   onAutoParam: (trackId: string, param: AutoParam) => void;
 };
@@ -210,6 +213,7 @@ export default function Arrangement({
   onZoom,
   onAutomation,
   onAutoParam,
+  onTempoChanges,
 }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   // The loop region while it is being dragged out on the ruler.
@@ -494,6 +498,76 @@ export default function Arrangement({
     return { beat: snapBeat(beat, snap, project.time_sig), value: Math.round(value * 100) / 100 };
   };
 
+  /** The tempo changes on the timeline, in beat order. */
+  const tempoChanges: TempoChange[] = project.tempo_changes ?? [];
+  const TEMPO_MIN = 40;
+  const TEMPO_MAX = 200;
+
+  /** The beat a pointer is over on the tempo lane. */
+  const tempoBeatAt = (clientX: number, element: Element) => {
+    const rect = element.getBoundingClientRect();
+    return snapBeat(
+      Math.max(0, (clientX - rect.left) / pxPerBeat),
+      snap,
+      project.time_sig
+    );
+  };
+
+  /** The tempo a pointer's height asks for: the lane runs 40 bpm at the
+   * bottom to 200 at the top. */
+  const tempoValueAt = (clientY: number, element: Element) => {
+    const rect = element.getBoundingClientRect();
+    const frac = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    return Math.round(TEMPO_MIN + frac * (TEMPO_MAX - TEMPO_MIN));
+  };
+
+  const tempoDragRef = useRef<number | null>(null);
+
+  /** A click on empty lane adds a change; a click on a point starts a drag. */
+  const addTempoPoint = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    if ((event.target as HTMLElement).closest(".tempo-point")) return;
+    const beat = tempoBeatAt(event.clientX, event.currentTarget);
+    const bpm = tempoValueAt(event.clientY, event.currentTarget);
+    const next = tempoChanges
+      .filter((change) => Math.abs(change.beat - beat) > 0.01)
+      .concat([{ beat, bpm }])
+      .sort((a, b) => a.beat - b.beat);
+    onTempoChanges(next);
+  };
+
+  const beginTempoDrag = (event: React.PointerEvent<HTMLDivElement>, index: number) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    tempoDragRef.current = index;
+  };
+
+  const moveTempoDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const index = tempoDragRef.current;
+    const lane = event.currentTarget.parentElement;
+    if (index === null || !lane) return;
+    const next = tempoChanges.slice();
+    if (!next[index]) return;
+    next[index] = {
+      beat: tempoBeatAt(event.clientX, lane),
+      bpm: tempoValueAt(event.clientY, lane),
+    };
+    onTempoChanges(next);
+  };
+
+  const endTempoDrag = () => {
+    if (tempoDragRef.current === null) return;
+    tempoDragRef.current = null;
+    onTempoChanges(tempoChanges.slice().sort((a, b) => a.beat - b.beat));
+  };
+
+  const removeTempoPoint = (event: React.MouseEvent, index: number) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onTempoChanges(tempoChanges.filter((_, position) => position !== index));
+  };
+
   const addAutoPoint = (event: React.PointerEvent<HTMLDivElement>, track: Track) => {
     // Only a left click adds a point; the right button removes one.
     if (event.button !== 0) return;
@@ -629,6 +703,35 @@ export default function Arrangement({
           </div>
 
           <div className="lanes" ref={lanesRef}>
+            <div
+              className="tempo-lane"
+              onPointerDown={addTempoPoint}
+              onContextMenu={(event) => event.preventDefault()}
+              title="Click to add a tempo change · drag it to move it · right-click to remove it"
+            >
+              <span className="tempo-lane-name">TEMPO</span>
+              {tempoChanges.map((change, index) => (
+                <div
+                  key={`${change.beat}-${index}`}
+                  className="tempo-point"
+                  style={{
+                    left: change.beat * pxPerBeat,
+                    top: `${
+                      (1 - (change.bpm - TEMPO_MIN) / (TEMPO_MAX - TEMPO_MIN)) * 100
+                    }%`,
+                  }}
+                  onPointerDown={(event) => beginTempoDrag(event, index)}
+                  onPointerMove={moveTempoDrag}
+                  onPointerUp={endTempoDrag}
+                  onContextMenu={(event) => removeTempoPoint(event, index)}
+                  title={`${change.bpm} bpm at bar ${
+                    Math.floor(change.beat / beatsPerBar(project.time_sig)) + 1
+                  } · drag to move · right-click to remove`}
+                >
+                  <b>{change.bpm}</b>
+                </div>
+              ))}
+            </div>
             {project.tracks.filter((track) => !track.bus).map((track, index) => (
               <div
                 key={track.id}
