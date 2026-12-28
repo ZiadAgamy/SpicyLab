@@ -1559,6 +1559,7 @@ impl EngineHandle {
         resolve_media(&mut project, &path);
         self.load_media(&project)?;
         self.rebuild_snapshot(&project);
+        self.sync_vst(&project);
         self.set_tempo(project.tempo);
         self.set_master_gain(project.master_gain);
         Ok(project)
@@ -1610,6 +1611,7 @@ impl EngineHandle {
             resolve_media(&mut project, &path);
             self.load_media(&project)?;
             self.rebuild_snapshot(&project);
+            self.sync_vst(&project);
             self.set_tempo(project.tempo);
             self.set_master_gain(project.master_gain);
             return Ok(project);
@@ -1619,6 +1621,7 @@ impl EngineHandle {
         if let Some(migrated) = migrate_legacy(&path)? {
             self.load_media(&migrated)?;
             self.rebuild_snapshot(&migrated);
+            self.sync_vst(&migrated);
             self.set_tempo(migrated.tempo);
             self.set_master_gain(migrated.master_gain);
             return Ok(migrated);
@@ -1626,6 +1629,7 @@ impl EngineHandle {
 
         let project = Project::default();
         self.rebuild_snapshot(&project);
+        self.sync_vst(&project);
         self.save_to(&mut project.clone(), &path)?;
         Ok(project)
     }
