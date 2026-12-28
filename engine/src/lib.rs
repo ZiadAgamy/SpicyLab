@@ -2396,17 +2396,19 @@ fn mix_tracks(
                             }
                             dsp.gate[*pitch] = held;
                             let note = *pitch as u8;
+                            // The velocity belongs to the note being played,
+                            // and both the built-in voice and the plugin want it.
+                            let vel = plan
+                                .notes
+                                .iter()
+                                .find(|item| {
+                                    item.note as usize == *pitch
+                                        && beat >= item.start_beat
+                                        && beat < item.end_beat
+                                })
+                                .map(|item| item.vel)
+                                .unwrap_or(0.8);
                             if held {
-                                let vel = plan
-                                    .notes
-                                    .iter()
-                                    .find(|item| {
-                                        item.note as usize == *pitch
-                                            && beat >= item.start_beat
-                                            && beat < item.end_beat
-                                    })
-                                    .map(|item| item.vel)
-                                    .unwrap_or(0.8);
                                 let freq = 440.0 * 2f32.powf((note as f32 - 69.0) / 12.0);
                                 dsp.note_on(note, freq, vel);
                             } else {
@@ -2416,7 +2418,11 @@ fn mix_tracks(
                                 if let Ok(mut inst) = inst_slot.try_lock() {
                                     if inst.info.instrument {
                                         if held {
-                                            inst.note_on(note, 100);
+                                            // The note's own velocity, not a fixed one.
+                                            inst.note_on(
+                                                note,
+                                                (vel * 127.0).round().clamp(1.0, 127.0) as u8,
+                                            );
                                         } else {
                                             inst.note_off(note);
                                         }
