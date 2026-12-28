@@ -2685,6 +2685,9 @@ export default function App() {
             ? project?.master_vst ?? null
             : project?.tracks.find((track) => track.id === vstTarget)?.vst ?? null
         }
+        onChanged={() => {
+          dirtyRef.current = true;
+        }}
         onClose={() => setVstTarget(null)}
         onBypass={(on) => {
           if (vstTarget === null) return;

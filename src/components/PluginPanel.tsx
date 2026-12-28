@@ -13,6 +13,8 @@ type Props = {
   onClose: () => void;
   onBypass: (on: boolean) => void;
   onRemove: () => void;
+  /** A parameter moved: the project now differs from what is on disk. */
+  onChanged: () => void;
 };
 
 const LIMIT = 400;
@@ -22,7 +24,15 @@ const LIMIT = 400;
  * parameter on the running plugin; the values shown come back from the plugin
  * itself, in its own units.
  */
-export default function PluginPanel({ channel, title, plugin, onClose, onBypass, onRemove }: Props) {
+export default function PluginPanel({
+  channel,
+  title,
+  plugin,
+  onClose,
+  onBypass,
+  onRemove,
+  onChanged,
+}: Props) {
   const [params, setParams] = useState<api.VstParam[]>([]);
   const [query, setQuery] = useState("");
   const [dragging, setDragging] = useState<number | null>(null);
@@ -128,7 +138,10 @@ export default function PluginPanel({ channel, title, plugin, onClose, onBypass,
                     onChange={(next) => {
                       setDragging(param.id);
                       setLocal((current) => ({ ...current, [param.id]: next }));
-                      if (channel !== null) api.vstSetParam(channel, param.id, next).catch(() => {});
+                      if (channel !== null) {
+                        api.vstSetParam(channel, param.id, next).catch(() => {});
+                        onChanged();
+                      }
                     }}
                     title={`${param.name} on ${plugin?.name ?? "the plugin"}`}
                   />
