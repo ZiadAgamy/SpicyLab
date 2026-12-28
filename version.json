@@ -1,5 +1,5 @@
 {
-  "version": "0.7.3",
-  "notes": "Loop region and count-in, quantize for notes and clips, clip nudging.",
-  "url": "https://github.com/ZiadAgamy/SpicyLab/releases/download/v0.7.3/spicylab-073.bin"
+  "version": "0.7.4",
+  "notes": "Track headers and lanes share one row height, tempo points read in BPM, a right-click on a clip no longer writes a tempo point, the piano roll opens on the clip's notes, and double-click opens a clip instead of stacking a new one.",
+  "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.4"
 }
