@@ -137,6 +137,8 @@ struct PlayClip {
     start_beat: f64,
     end_beat: f64,
     offset_sec: f64,
+    /// Where the clip starts on the timeline, in seconds, from the tempo map.
+    start_sec: f64,
     media_id: String,
     gain: f32,
     /// Source seconds consumed per second of timeline. 1.0 plays at its own
@@ -1762,6 +1764,7 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
     } else {
         !track.muted
     };
+    let tempo_map = project.tempo_map();
     let clips = if audible {
         project
             .clips
@@ -1798,6 +1801,7 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
                     start_beat: clip.start_beat,
                     end_beat: clip.start_beat + length_beats,
                     offset_sec: clip.source_offset_sec * offset_scale,
+                    start_sec: tempo_map.seconds_at(clip.start_beat),
                     media_id,
                     gain: clip.gain,
                     rate,
@@ -2474,8 +2478,12 @@ fn mix_tracks(
                         for clip in &plan.clips {
                             if beat >= clip.start_beat && beat < clip.end_beat {
                                 if let Some(audio) = snapshot.media.get(&clip.media_id) {
+                                    // Seconds, from the tempo map: with a
+                                    // tempo change the clip has to keep time
+                                    // with the bars, not with one fixed tempo.
                                     let pos = (clip.offset_sec
-                                        + (beat - clip.start_beat) * sec_per_beat * clip.rate)
+                                        + (snapshot.tempo.seconds_at(beat) - clip.start_sec)
+                                            * clip.rate)
                                         * sr as f64;
                                     let idx = pos.floor() as usize;
                                     if idx + 1 < audio.len() {
