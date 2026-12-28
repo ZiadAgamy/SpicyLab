@@ -493,8 +493,12 @@ export default function App() {
     (next: Project, dirty: boolean) => {
       applyProject(next);
       dirtyRef.current = dirty;
+      // The snapshots in the history are of the project that was open before,
+      // so they cannot be undone into this one.
+      history.current.clear();
+      syncHistory();
     },
-    [applyProject]
+    [applyProject, syncHistory]
   );
 
   const mutate = useCallback(
