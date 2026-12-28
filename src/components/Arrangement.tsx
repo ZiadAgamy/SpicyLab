@@ -967,11 +967,11 @@ export default function Arrangement({
                   onPointerMove={moveTempoDrag}
                   onPointerUp={endTempoDrag}
                   onContextMenu={(event) => removeTempoPoint(event, index)}
-                  title={`${change.bpm} bpm at bar ${
+                  title={`${change.bpm.toFixed(1)} BPM at bar ${
                     Math.floor(change.beat / beatsPerBar(project.time_sig)) + 1
                   } · drag to move · right-click to remove`}
                 >
-                  <b>{change.bpm}</b>
+                  <b>{change.bpm.toFixed(1)} BPM</b>
                 </div>
               ))}
             </div>
