@@ -1766,11 +1766,16 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
                 // its length and pitch together ask for, then played at the
                 // pitch rate; the resample mode reads the source faster or
                 // slower and the pitch goes with it.
+                // Where the clip's trim starts in the buffer it plays from.
+                // A pitch-keeping stretch is played from a buffer that has
+                // already been stretched, so the trim has to move with it.
+                let mut offset_scale = 1.0f64;
                 let (media_id, rate) = if clip.mode == "resample" {
                     (clip.playing_media().to_string(), 1.0 / dur)
                 } else {
                     let stretch = clip_stretch_for(clip, project.tempo);
                     if (stretch - 1.0).abs() > 0.001 {
+                        offset_scale = stretch;
                         (
                             stretched_key(clip.playing_media(), stretch as f32),
                             pitch,
@@ -1784,7 +1789,7 @@ fn build_track_plan(track: &Track, project: &Project, any_solo: bool) -> TrackPl
                 PlayClip {
                     start_beat: clip.start_beat,
                     end_beat: clip.start_beat + length_beats,
-                    offset_sec: clip.source_offset_sec,
+                    offset_sec: clip.source_offset_sec * offset_scale,
                     media_id,
                     gain: clip.gain,
                     rate,
