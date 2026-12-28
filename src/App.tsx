@@ -1447,7 +1447,8 @@ export default function App() {
       if (!p) return;
       const track = p.tracks.find((item) => item.id === trackId);
       if (!track || track.kind !== "instrument") return;
-      const lengthBeats = 4;
+      // One bar, in whatever meter the project is in.
+      const lengthBeats = beatsPerBar(p.time_sig);
       const clip: Clip = {
         id: newId("clip"),
         track_id: trackId,
