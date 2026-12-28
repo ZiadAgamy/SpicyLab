@@ -486,6 +486,17 @@ export default function App() {
     setHistoryDepth(history.current.depth);
   }, []);
 
+  /** Adopt a project the engine handed back (open, import, recover, freeze):
+   * the ref follows it, so the next edit saves into the right file, and a
+   * fresh document starts clean. */
+  const adoptProject = useCallback(
+    (next: Project, dirty: boolean) => {
+      applyProject(next);
+      dirtyRef.current = dirty;
+    },
+    [applyProject]
+  );
+
   const mutate = useCallback(
     (fn: (project: Project) => Project, coalesce = false) => {
       const current = projectRef.current;
@@ -1126,12 +1137,12 @@ export default function App() {
   const importMidi = useCallback(async () => {
     try {
       const next = await api.midiImport();
-      setProject(next);
+      adoptProject(next, false);
     } catch (e) {
       const text = String(e);
       if (!text.includes("no MIDI file picked")) setError(text);
     }
-  }, []);
+  }, [adoptProject]);
 
   /** Write the project's notes out as a MIDI file. */
   const exportMidi = useCallback(async () => {
@@ -1143,12 +1154,24 @@ export default function App() {
     }
   }, []);
 
-  const freezeTrack = useCallback((id: string) => {
-    void api
-      .trackFreeze(id)
-      .then((next) => setProject(next))
-      .catch(() => undefined);
-  }, []);
+  const freezeTrack = useCallback(
+    (id: string) => {
+      void api
+        .trackFreeze(id)
+        .then((next) => {
+          // Freezing is an edit: it can be undone like any other.
+          const current = projectRef.current;
+          if (current) {
+            history.current.push(current, false);
+            syncHistory();
+          }
+          applyProject(next);
+          persist(next);
+        })
+        .catch(() => undefined);
+    },
+    [applyProject, persist, syncHistory]
+  );
 
   /** Send a channel into a bus, or back to the master with null. */
   const routeTrack = useCallback(
@@ -1610,13 +1633,12 @@ export default function App() {
       const path = await api.pickOpenProject();
       if (!path) return;
       const opened = await api.projectOpen(path);
-      dirtyRef.current = false;
-      setProject(opened);
+      adoptProject(opened, false);
       setNotice(`Opened ${opened.name}`);
     } catch (reason) {
       setError(String(reason));
     }
-  }, []);
+  }, [adoptProject]);
 
   /** Play another take of the same clip. */
   const setClipTake = useCallback((clipId: string, index: number) => {
@@ -2551,8 +2573,7 @@ export default function App() {
           api
             .projectRecoverBackup()
             .then((restored) => {
-              setProject(restored);
-              dirtyRef.current = false;
+              adoptProject(restored, false);
               setOpenFailure(null);
               setNotice(`Recovered ${restored.name} from its backup`);
             })
