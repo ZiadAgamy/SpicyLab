@@ -1131,8 +1131,27 @@ impl EngineHandle {
         end_beat: f64,
     ) -> Result<Rendered, String> {
         let mut alone = project.clone();
+        // Everything but the stem goes quiet - except the buses the stem plays
+        // through, which would silence it on the way out.
+        let mut open: Vec<String> = Vec::new();
+        let mut next = project
+            .tracks
+            .iter()
+            .find(|track| track.id == track_id)
+            .and_then(|track| track.output.clone());
+        while let Some(id) = next {
+            if open.contains(&id) || open.len() > 32 {
+                break;
+            }
+            next = project
+                .tracks
+                .iter()
+                .find(|track| track.id == id)
+                .and_then(|track| track.output.clone());
+            open.push(id);
+        }
         for track in alone.tracks.iter_mut() {
-            if track.id == track_id {
+            if track.id == track_id || open.contains(&track.id) {
                 track.muted = false;
                 track.solo = false;
             } else {
@@ -1141,7 +1160,12 @@ impl EngineHandle {
         }
         alone.master_fx.clear();
         alone.master_vst = None;
-        self.render_with(&alone, end_beat, false)
+        let rendered = self.render_with(&alone, end_beat, false);
+        // The isolated project was only for this render: put the real one back,
+        // whatever the render did, so the engine does not stay on one channel
+        // with the master effects stripped.
+        let _ = self.stage(project);
+        rendered
     }
 
     fn render_with(
