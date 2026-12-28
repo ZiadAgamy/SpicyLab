@@ -1038,6 +1038,10 @@ export default function Arrangement({
                 }}
                 onDoubleClick={(event) => {
                   if (track.kind !== "instrument") return;
+                  // A double-click on a clip belongs to that clip: selecting it
+                  // opens it. Writing a second, empty clip on top of it would
+                  // bury the notes he was trying to open.
+                  if ((event.target as HTMLElement).closest(".clip")) return;
                   onCreateMidi(track.id, snapBeat(beatAt(event.clientX), snap, project.time_sig));
                 }}
                 title={
