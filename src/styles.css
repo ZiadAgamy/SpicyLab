@@ -9,6 +9,9 @@
 }
 
 :root {
+  /* one row height for the track headers and the lanes, so the two
+     columns cannot drift apart */
+  --lane-h: 68px;
   --bg: #141312;
   --panel: #1a1918;
   --tracks-bg: #161514;
@@ -441,7 +444,7 @@ input {
   position: relative;
   flex: 1 1 auto;
   display: grid;
-  grid-auto-rows: 64px;
+  grid-auto-rows: var(--lane-h);
   align-content: start;
   min-height: 0;
   overflow: hidden;
@@ -759,7 +762,7 @@ body.track-dragging {
   position: relative;
   flex: 1 1 auto;
   display: grid;
-  grid-auto-rows: 68px;
+  grid-auto-rows: var(--lane-h);
   align-content: start;
   min-height: 0;
   overflow: hidden;
@@ -4309,7 +4312,7 @@ select,
    tempo, 40 bpm at the bottom and 200 at the top. */
 .tempo-lane {
   position: relative;
-  height: 48px;
+  height: var(--lane-h);
   border-bottom: 1px solid var(--lane-line);
   background: #171615;
   cursor: crosshair;
@@ -4350,11 +4353,11 @@ select,
   pointer-events: none;
 }
 .tempo-spacer {
-  height: 48px;
-  flex: 0 0 48px;
+  height: calc(var(--lane-h) * 3);
+  flex: 0 0 calc(var(--lane-h) * 3);
   display: flex;
-  align-items: flex-start;
-  padding: 4px 0 0 10px;
+  align-items: flex-end;
+  padding: 0 0 6px 10px;
   border-bottom: 1px solid var(--lane-line);
   font-family: var(--cond);
   font-size: 8.5px;
