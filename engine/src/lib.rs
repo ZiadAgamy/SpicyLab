@@ -523,6 +523,10 @@ struct Shared {
     rec_frames: AtomicU64,
     rec: Mutex<Vec<f32>>,
     rec_track: Mutex<Option<String>>,
+    /// Where the transport was when capture began, in beats. Kept here because
+    /// the clock's anchor moves on a loop wrap or a seek, which would put the
+    /// take at the wrong place on the timeline.
+    rec_start_beat: Mutex<f64>,
     input_name: Mutex<Option<String>>,
     input_channels: AtomicU32,
     input_rate: AtomicU32,
@@ -569,6 +573,7 @@ impl Shared {
             rec_frames: AtomicU64::new(0),
             rec: Mutex::new(Vec::new()),
             rec_track: Mutex::new(None),
+            rec_start_beat: Mutex::new(0.0),
             input_name: Mutex::new(None),
             input_channels: AtomicU32::new(0),
             input_rate: AtomicU32::new(0),
@@ -707,6 +712,7 @@ impl Engine {
             rec_frames: AtomicU64::new(0),
             rec: Mutex::new(Vec::new()),
             rec_track: Mutex::new(None),
+            rec_start_beat: Mutex::new(0.0),
             input_name: Mutex::new(None),
             input_channels: AtomicU32::new(0),
             input_rate: AtomicU32::new(0),
@@ -1061,6 +1067,8 @@ impl EngineHandle {
         }
         self.shared.recording.store(true, Ordering::Relaxed);
         self.play();
+        *self.shared.rec_start_beat.lock().unwrap() =
+            self.shared.clock.lock().unwrap().anchor_beats;
         Ok(())
     }
 
@@ -1097,7 +1105,7 @@ impl EngineHandle {
             .unwrap()
             .clone()
             .unwrap_or_default();
-        let start_beat = self.shared.clock.lock().unwrap().anchor_beats;
+        let start_beat = *self.shared.rec_start_beat.lock().unwrap();
         if samples.len() < (rate as usize / 10).max(1) {
             return Err("nothing was captured: check the input device and its level".to_string());
         }
