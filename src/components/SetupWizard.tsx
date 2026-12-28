@@ -108,7 +108,7 @@ function SetupPicker({
       </button>
       {open && (
         <div
-          className="setup-list"
+          className="setup-menu"
           role="listbox"
           style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, minWidth: pos?.width ?? 0 }}
         >
