@@ -419,3 +419,39 @@ pub fn write(smf: &Smf) -> Vec<u8> {
     }
     out
 }
+
+#[cfg(test)]
+mod round_trip {
+    use super::*;
+
+    /// A file written with a tempo change and a 3/4 meter must read back with
+    /// the same map and the same meter, not one tempo and 4/4.
+    #[test]
+    fn keeps_the_tempo_map_and_the_meter() {
+        let smf = Smf {
+            ppq: 960,
+            tempo: 120.0,
+            tempo_changes: vec![(8.0, 90.0), (16.0, 140.0)],
+            time_sig: (3, 4),
+            tracks: vec![SmfTrack {
+                name: "Part".to_string(),
+                notes: vec![SmfNote {
+                    pitch: 60,
+                    start: 0.0,
+                    length: 1.0,
+                    velocity: 0.8,
+                }],
+            }],
+        };
+        let bytes = write(&smf);
+        let back = parse(&bytes).expect("the file reads back");
+        assert_eq!(back.time_sig, (3, 4));
+        assert!((back.tempo - 120.0).abs() < 0.01, "top tempo {}", back.tempo);
+        assert_eq!(back.tempo_changes.len(), 2, "changes {:?}", back.tempo_changes);
+        assert!((back.tempo_changes[0].0 - 8.0).abs() < 0.001);
+        assert!((back.tempo_changes[0].1 - 90.0).abs() < 0.01);
+        assert!((back.tempo_changes[1].0 - 16.0).abs() < 0.001);
+        assert!((back.tempo_changes[1].1 - 140.0).abs() < 0.01);
+        assert_eq!(back.tracks.iter().filter(|t| !t.notes.is_empty()).count(), 1);
+    }
+}
