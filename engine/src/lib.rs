@@ -2816,6 +2816,18 @@ where
                                     }
                                 }
                             }
+                            // Plugin instruments hold their own note state, so
+                            // stop and pause have to tell them too, or a held
+                            // note keeps sounding after the transport stops.
+                            for slot in state.vst.lock().unwrap().values() {
+                                if let Ok(mut inst) = slot.try_lock() {
+                                    if inst.info.instrument {
+                                        for note in 0..128u8 {
+                                            inst.note_off(note);
+                                        }
+                                    }
+                                }
+                            }
                             continue;
                         }
                         let entry = dsp
