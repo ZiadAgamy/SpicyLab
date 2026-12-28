@@ -252,7 +252,7 @@ jobs:
         run: |
           set -e
           mkdir -p release-assets
-          find target/release/bundle -type f \( -name "*.deb" -o -name "*.AppImage" \) -exec cp {} release-assets/ \;
+          find target/release/bundle -type f \( -name "SpicyLab_*.deb" -o -name "SpicyLab_*.AppImage" \) -exec cp {} release-assets/ \;
           ls -l release-assets
           gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
 
