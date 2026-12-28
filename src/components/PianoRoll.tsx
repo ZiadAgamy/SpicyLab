@@ -159,11 +159,25 @@ export default function PianoRoll({
     setZoom(null);
   }, [clip.id]);
 
-  // open with middle C in view rather than the very top of the range
-  useEffect(() => {
+  // Open with the clip's own notes in view. The roll used to jump to middle C
+  // every time, which left a clip written low (or high) half off the edge of
+  // the grid, and FIT only ever fixed the width.
+  const centreOnNotes = useCallback(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = (HIGH - 76) * ROW_H;
-  }, [clip.id]);
+    if (!el) return;
+    const pitches = notesRef.current.map((note) => note.pitch);
+    const centre = pitches.length
+      ? (Math.min(...pitches) + Math.max(...pitches)) / 2
+      : 60;
+    const target = (HIGH - centre) * ROW_H - el.clientHeight / 2 + ROW_H / 2;
+    const max = Math.max(0, ROWS * ROW_H - el.clientHeight);
+    el.scrollTop = Math.min(max, Math.max(0, target));
+  }, []);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => centreOnNotes());
+    return () => cancelAnimationFrame(frame);
+  }, [clip.id, centreOnNotes]);
 
   // the editor always fills the dock: the grid is as wide as the clip or the
   // window, whichever is longer, so there is never dead space to the right
@@ -507,7 +521,14 @@ export default function PianoRoll({
           >
             <Plus size={10} weight={STEP_WEIGHT} />
           </button>
-          <button className="abtn" onClick={() => setZoom(null)} title="Fit the clip to the editor">
+          <button
+            className="abtn"
+            onClick={() => {
+              setZoom(null);
+              centreOnNotes();
+            }}
+            title="Fit the clip to the editor"
+          >
             FIT
           </button>
         </span>
