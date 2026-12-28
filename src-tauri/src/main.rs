@@ -9,6 +9,22 @@ use tauri::{Emitter, Manager, State};
 
 mod midi;
 
+/// Where a clip ends on the timeline, in beats.
+///
+/// A MIDI clip keeps its length in beats and can have no seconds at all, so
+/// reading duration_sec truncates it to nothing; audio keeps seconds, and a
+/// stretched clip already carries its stretched length there.
+fn clip_end_beat(clip: &Clip, project: &Project) -> f64 {
+    let beats = if clip.kind == "midi" {
+        clip.length_beats
+    } else if clip.duration_sec > 0.0 {
+        clip.duration_sec * project.tempo / 60.0
+    } else {
+        clip.length_beats
+    };
+    clip.start_beat + beats.max(0.0)
+}
+
 struct AppState {
     engine: Option<EngineHandle>,
     error: Option<String>,
@@ -812,7 +828,7 @@ fn track_freeze(track_id: String, state: State<'_, AppState>) -> Result<Project,
         .clips
         .iter()
         .filter(|clip| clip.track_id == track_id)
-        .map(|clip| clip.start_beat + clip.duration_sec * project.tempo / 60.0)
+        .map(|clip| clip_end_beat(clip, &project))
         .fold(0.0f64, f64::max);
     if end <= 0.0 {
         return Err("Nothing to freeze: this channel has no clips on the timeline.".to_string());
@@ -864,7 +880,7 @@ fn export_audio(
     let end = project
         .clips
         .iter()
-        .map(|clip| clip.start_beat + clip.duration_sec * project.tempo / 60.0)
+        .map(|clip| clip_end_beat(clip, &project))
         .fold(0.0f64, f64::max)
         .max(4.0);
     let rendered = engine.render(&project, end)?;
@@ -918,7 +934,7 @@ fn export_stems(
     let end = project
         .clips
         .iter()
-        .map(|clip| clip.start_beat + clip.duration_sec * project.tempo / 60.0)
+        .map(|clip| clip_end_beat(clip, &project))
         .fold(0.0f64, f64::max)
         .max(4.0);
     let mix = std::path::Path::new(&path);
@@ -1388,14 +1404,7 @@ fn render_from_args(engine: &EngineHandle, path: &str) -> Result<f64, String> {
     let end = project
         .clips
         .iter()
-        .map(|clip| {
-            clip.start_beat
-                + if clip.kind == "midi" {
-                    clip.length_beats
-                } else {
-                    clip.duration_sec * project.tempo / 60.0
-                }
-        })
+        .map(|clip| clip_end_beat(clip, &project))
         .fold(0.0f64, f64::max)
         .max(4.0);
     let rendered = engine.render(&project, end)?;
