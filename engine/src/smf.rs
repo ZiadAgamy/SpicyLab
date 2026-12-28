@@ -22,12 +22,16 @@ pub struct SmfTrack {
     pub notes: Vec<SmfNote>,
 }
 
-/// A whole file: one tempo and one list of parts.
+/// A whole file: its tempo map, its meter, and one entry per part.
 #[derive(Debug, Clone)]
 pub struct Smf {
-    /// Ticks per quarter note.
     pub ppq: u16,
+    /// The tempo at the top of the file.
     pub tempo: f64,
+    /// Every later tempo change, as (beat, bpm), in order.
+    pub tempo_changes: Vec<(f64, f64)>,
+    /// The file's meter, as (numerator, denominator).
+    pub time_sig: (u8, u8),
     pub tracks: Vec<SmfTrack>,
 }
 
@@ -84,6 +88,8 @@ fn parse_track(
     data: &[u8],
     ppq: f64,
     tempo: &mut Option<f64>,
+    changes: &mut Vec<(f64, f64)>,
+    sig: &mut Option<(u8, u8)>,
     out: &mut SmfTrack,
 ) -> Result<(), String> {
     let mut at = 0usize;
@@ -159,8 +165,22 @@ fn parse_track(
                             let micros = ((payload[0] as u32) << 16)
                                 | ((payload[1] as u32) << 8)
                                 | payload[2] as u32;
-                            if micros > 0 && tempo.is_none() {
-                                *tempo = Some(60_000_000.0 / micros as f64);
+                            if micros > 0 {
+                                let bpm = 60_000_000.0 / micros as f64;
+                                if tempo.is_none() {
+                                    *tempo = Some(bpm);
+                                } else {
+                                    // A change part way in: kept, so the map
+                                    // survives the round trip.
+                                    changes.push((tick as f64 / ppq, bpm));
+                                }
+                            }
+                        }
+                        0x58 if payload.len() >= 2 => {
+                            if sig.is_none() {
+                                let num = payload[0].max(1);
+                                let den = 1u8.checked_shl(payload[1] as u32).unwrap_or(4);
+                                *sig = Some((num, den));
                             }
                         }
                         0x03 if out.name.is_empty() => {
@@ -210,6 +230,8 @@ pub fn parse(bytes: &[u8]) -> Result<Smf, String> {
     }
     let mut at = 8 + header_len;
     let mut tempo: Option<f64> = None;
+    let mut changes: Vec<(f64, f64)> = Vec::new();
+    let mut sig: Option<(u8, u8)> = None;
     let mut tracks: Vec<SmfTrack> = Vec::new();
     while at + 8 <= bytes.len() {
         let len = be32(bytes, at + 4) as usize;
@@ -219,7 +241,14 @@ pub fn parse(bytes: &[u8]) -> Result<Smf, String> {
         }
         if &bytes[at..at + 4] == b"MTrk" {
             let mut track = SmfTrack::default();
-            parse_track(&bytes[start..start + len], ppq as f64, &mut tempo, &mut track)?;
+            parse_track(
+                &bytes[start..start + len],
+                ppq as f64,
+                &mut tempo,
+                &mut changes,
+                &mut sig,
+                &mut track,
+            )?;
             track.notes.sort_by(|a, b| {
                 a.start
                     .partial_cmp(&b.start)
@@ -232,9 +261,12 @@ pub fn parse(bytes: &[u8]) -> Result<Smf, String> {
     if tracks.is_empty() {
         return Err("this MIDI file has no parts in it".to_string());
     }
+    changes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     Ok(Smf {
         ppq,
         tempo: tempo.unwrap_or(120.0),
+        tempo_changes: changes,
+        time_sig: sig.unwrap_or((4, 4)),
         tracks,
     })
 }
@@ -294,20 +326,58 @@ pub fn write(smf: &Smf) -> Vec<u8> {
     push_u16(&mut out, (with_notes.len() + 1) as u16);
     push_u16(&mut out, ppq);
 
+    // The conductor part: the name, every tempo in the map, the meter, and the
+    // end. Events are written in tick order, so a tempo change lands where it
+    // belongs and the map survives a round trip.
+    let mut marks: Vec<(u64, u32, Vec<u8>)> = Vec::new();
+    let mut name_event = vec![0xFF, 0x03, 8];
+    name_event.extend_from_slice(b"SpicyLab");
+    marks.push((0, 0, name_event));
+
+    let mut changes = smf.tempo_changes.clone();
+    changes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    if changes.first().map(|c| c.0 > 0.001).unwrap_or(true) {
+        changes.insert(0, (0.0, smf.tempo));
+    }
+    let mut placed: Vec<u64> = Vec::new();
+    for (index, (beat, bpm)) in changes.into_iter().enumerate() {
+        let tick = (beat.max(0.0) * ppq as f64).round() as u64;
+        if placed.last().map(|last| *last == tick).unwrap_or(false) {
+            continue;
+        }
+        placed.push(tick);
+        let micros = (60_000_000.0 / bpm.max(1.0)).round() as u32;
+        marks.push((
+            tick,
+            1 + index as u32,
+            vec![
+                0xFF,
+                0x51,
+                0x03,
+                (micros >> 16) as u8,
+                (micros >> 8) as u8,
+                micros as u8,
+            ],
+        ));
+    }
+
+    let (numerator, denominator) = smf.time_sig;
+    let den_pow = (denominator.max(1) as f64).log2().round().clamp(0.0, 6.0) as u8;
+    marks.push((
+        0,
+        u32::MAX - 1,
+        vec![0xFF, 0x58, 0x04, numerator.max(1), den_pow, 0x18, 0x08],
+    ));
+    marks.push((0, u32::MAX, vec![0xFF, 0x2F, 0x00]));
+    marks.sort_by_key(|(tick, order, _)| (*tick, *order));
+
     let mut conductor: Vec<u8> = Vec::new();
-    push_vlq(&mut conductor, 0);
-    conductor.extend_from_slice(&[0xFF, 0x03, 8]);
-    conductor.extend_from_slice(b"SpicyLab");
-    push_vlq(&mut conductor, 0);
-    let micros = (60_000_000.0 / smf.tempo.max(1.0)).round() as u32;
-    conductor.extend_from_slice(&[0xFF, 0x51, 0x03]);
-    conductor.push((micros >> 16) as u8);
-    conductor.push((micros >> 8) as u8);
-    conductor.push(micros as u8);
-    push_vlq(&mut conductor, 0);
-    conductor.extend_from_slice(&[0xFF, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08]);
-    push_vlq(&mut conductor, 0);
-    conductor.extend_from_slice(&[0xFF, 0x2F, 0x00]);
+    let mut last_tick = 0u64;
+    for (tick, _, bytes) in marks {
+        push_vlq(&mut conductor, tick.saturating_sub(last_tick));
+        last_tick = tick;
+        conductor.extend_from_slice(&bytes);
+    }
     push_chunk(&mut out, &conductor);
 
     for track in with_notes {

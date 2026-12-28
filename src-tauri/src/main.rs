@@ -1258,6 +1258,21 @@ fn midi_into_project(engine: &EngineHandle, path: &str) -> Result<Project, Strin
     let bytes = std::fs::read(path).map_err(|error| format!("cannot read {path}: {error}"))?;
     let smf = spicylab_engine::smf::parse(&bytes)?;
     let mut project = engine.load_project()?;
+    // An empty project takes the file's meter and tempo; a project that
+    // already has music keeps its own timing, so an import cannot retime work
+    // that is already there.
+    if project.tracks.is_empty() {
+        project.time_sig = [smf.time_sig.0 as u32, smf.time_sig.1 as u32];
+        project.tempo = smf.tempo;
+        project.tempo_changes = smf
+            .tempo_changes
+            .iter()
+            .map(|(beat, bpm)| spicylab_engine::project::TempoChange {
+                beat: *beat,
+                bpm: *bpm,
+            })
+            .collect();
+    }
     let bar = project.time_sig.first().copied().unwrap_or(4).max(1) as f64;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1362,6 +1377,15 @@ fn midi_out_of_project(engine: &EngineHandle, path: &str) -> Result<usize, Strin
     let smf = spicylab_engine::smf::Smf {
         ppq: 960,
         tempo: project.tempo,
+        tempo_changes: project
+            .tempo_changes
+            .iter()
+            .map(|change| (change.beat, change.bpm))
+            .collect(),
+        time_sig: (
+            project.time_sig.first().copied().unwrap_or(4).min(255) as u8,
+            project.time_sig.get(1).copied().unwrap_or(4).min(255) as u8,
+        ),
         tracks: parts,
     };
     let bytes = spicylab_engine::smf::write(&smf);
