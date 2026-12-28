@@ -2637,14 +2637,17 @@ fn mix_tracks(
                 }
 
                 // 5. gain, pan, meters
-                let gain = plan.gain * master_gain;
+                // A channel that plays into a bus, or feeds a send, is built on
+                // its own first so one signal can reach more than one place.
+                let routed = plan.output.is_some() || !plan.sends.is_empty();
+                // The master gain is applied once, on the way out: a channel
+                // that goes through a bus gets it at the bus, not here as well.
+                let own_gain = if routed { 1.0 } else { master_gain };
+                let gain = plan.gain * own_gain;
                 let pan = plan.pan;
                 let left_gain = gain * ((1.0 - pan) * 0.5).sqrt();
                 let right_gain = gain * ((1.0 + pan) * 0.5).sqrt();
                 let automated = !plan.gain_lane.is_empty() || !plan.pan_lane.is_empty();
-                // A channel that plays into a bus, or feeds a send, is built on
-                // its own first so one signal can reach more than one place.
-                let routed = plan.output.is_some() || !plan.sends.is_empty();
                 let mut peak = 0.0f32;
                 for (index, sample) in mono.iter().enumerate() {
                     let value = *sample;
@@ -2653,7 +2656,7 @@ fn mix_tracks(
                         // a ramp and not a staircase of blocks.
                         let beat = beat_at_frame(base + index as u64);
                         let gain = match lane_value(&plan.gain_lane, beat) {
-                            Some(value) => plan.gain * value.clamp(0.0, 2.0) * master_gain,
+                            Some(value) => plan.gain * value.clamp(0.0, 2.0) * own_gain,
                             None => gain,
                         };
                         let pan = lane_value(&plan.pan_lane, beat)
