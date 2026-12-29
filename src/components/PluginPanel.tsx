@@ -101,15 +101,6 @@ export default function PluginPanel({
         </div>
 
         <div className="modal-body">
-          <div className="plugin-foot">
-            <button
-              className="abtn plugin-remove"
-              onClick={onRemove}
-              title="Take this plugin off the channel"
-            >
-              Remove plugin
-            </button>
-          </div>
           {params.length === 0 && <p className="modal-text">This plugin reports no parameters.</p>}
           {params.length > 0 && visible.length === 0 && (
             <p className="modal-text">No parameter matches “{query}”.</p>
