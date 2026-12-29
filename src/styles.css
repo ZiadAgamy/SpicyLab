@@ -3844,6 +3844,16 @@ select,
 }
 
 /* --- the bottom panel slides away and back ------------------------------- */
+/* A short window squeezes the dock below the height the strips need. Rather
+   than cutting their bottom row off, the strips keep their natural height and
+   the mixer scrolls to reach it. Full-size windows are untouched. */
+.dock.dock-short .mixer {
+  overflow-y: auto;
+}
+.dock.dock-short .strip {
+  min-height: 236px;
+}
+
 .dock-wrap {
   position: relative;
   flex: 0 0 auto;

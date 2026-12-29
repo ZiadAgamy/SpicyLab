@@ -258,7 +258,7 @@ export default function Mixer({
   return (
     <div className="dock-wrap">
     <section
-      className={`dock${open ? "" : " dock-shut"}`}
+      className={`dock${open ? "" : " dock-shut"}${dockHeight < dockBase ? " dock-short" : ""}`}
       style={{ height: open ? dockHeight : 0 }}
     >
       <div
