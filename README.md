@@ -59,6 +59,14 @@ Per-track level and pan, a low-pass and a delay on each channel, an FX rack and 
 - `.spicy` file association and single-instance launching
 - Self-update: the app reads `version.json` at start-up and offers a newer build; nothing installs unless you pick Update now
 
+## Status
+
+Version 0.7.7. The arrangement, piano roll, mixer, export and recording are proved end to end; recording was proved with a real input signal on a machine with no sound card, using a virtual capture device.
+
+Not proved yet, and said plainly rather than implied: third-party VST3 plugins (the folders are read, but no outside plugin has been loaded on a test machine), the macOS build (it compiles and packages, but nobody has run it on a Mac), and the OS save dialog in front of an export (the render is proved, the picker is not).
+
+One known limitation: the marker, section and tempo lanes scroll with the track rows, so on a tall project scrolling down can leave an empty band at the top of the timeline.
+
 ## Run it
 
 Linux (the engine talks to ALSA, so a running PipeWire or PulseAudio server is needed, plus the ALSA headers):
