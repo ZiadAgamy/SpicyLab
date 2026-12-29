@@ -243,7 +243,17 @@ export default function Mixer({
 
   // The dock keeps its full height while it slides, so its contents move down
   // out of view instead of being squashed on the way.
-  const dockHeight = tab === "piano" || tab === "browser" ? 366 : 272;
+  const dockBase = tab === "piano" || tab === "browser" ? 366 : 272;
+  // A short window must still show the timeline. The dock gives up height
+  // before the lanes do, so at 1280x740 two lanes stay on screen instead of
+  // the arrangement collapsing to nothing under its header rows.
+  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const onResize = () => setViewportHeight(window.innerHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const dockHeight = Math.max(196, Math.min(dockBase, viewportHeight - 544));
 
   return (
     <div className="dock-wrap">
