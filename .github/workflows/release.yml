@@ -310,8 +310,11 @@ jobs:
       - name: package
         run: |
           mkdir -p release-assets
+          # The pack travels with the tarball: a tarball user has no other
+          # way to get the starter samples, and the browser shelf reads
+          # samples/ next to the binary.
           tar czf "release-assets/spicylab-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" \
-            -C target/release spicylab-app
+            -C target/release spicylab-app samples
 
       - name: attach the binary to the release
         if: startsWith(github.ref, 'refs/tags/')
