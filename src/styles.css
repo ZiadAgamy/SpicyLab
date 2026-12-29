@@ -2356,8 +2356,13 @@ body.track-dragging {
   /* the project name gets room by giving up the label above it and the
      "saved" time beside it, so the row keeps SAVE and the menu on screen */
   .top .proj {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     min-width: 60px;
+  }
+  /* the master LED row is the first thing to go: the peak number beside it
+     still says what the master is doing, and the buttons after it keep room */
+  .top .mst-block:first-child {
+    display: none;
   }
   .top .proj .lb,
   .top .proj .pstate {
@@ -2425,6 +2430,38 @@ body.track-dragging {
 @media (max-width: 1000px) {
   .top .proj {
     display: none;
+  }
+}
+
+/* Narrow windows: the top bar gives up whole controls in the order they are
+   least needed, so EXPORT, IMPORT and SAVE always keep their room. */
+@media (max-width: 1240px) {
+  .top {
+    gap: 5px;
+  }
+  .top .tap-tempo {
+    display: none;
+  }
+  .top .pname {
+    max-width: 84px;
+  }
+}
+
+@media (max-width: 1140px) {
+  .top .rd.meter {
+    display: none;
+  }
+}
+
+@media (max-width: 1060px) {
+  .top .tb.cin {
+    display: none;
+  }
+  .top .counter .vv {
+    font-size: 28px;
+  }
+  .top .counter .vv i {
+    font-size: 18px;
   }
 }
 

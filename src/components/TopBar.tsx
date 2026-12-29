@@ -269,7 +269,7 @@ export default function TopBar({
           />
           <u>BPM</u>
           <button
-            className={`tap${tapping ? " on" : ""}`}
+            className={`tap tap-tempo${tapping ? " on" : ""}`}
             onClick={onTapTempo}
             title="Tap in time with what you hear: the tempo follows your taps"
             aria-label="Tap tempo"
@@ -281,7 +281,7 @@ export default function TopBar({
 
       <div className="vr" />
 
-      <div className="rd">
+      <div className="rd meter">
         <span className="lb">METER</span>
         <span className="vv num">
           <button
