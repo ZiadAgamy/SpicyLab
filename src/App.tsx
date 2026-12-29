@@ -25,8 +25,8 @@ import {
   snapBeat,
 } from "./lib/types";
 import { History } from "./lib/history";
-import UpdateNotice, { type UpdateOffer } from "./components/UpdateNotice";
-import { SKIPPED_KEY, checkForUpdate } from "./lib/update";
+import UpdateNotice from "./components/UpdateNotice";
+import { SKIPPED_KEY, checkForUpdate, releasePage, type UpdateOffer } from "./lib/update";
 import TopBar from "./components/TopBar";
 import TrackHeaders from "./components/TrackHeaders";
 import Arrangement from "./components/Arrangement";
@@ -2563,12 +2563,20 @@ export default function App() {
           onUpdate={() => {
             const offer = updateOffer;
             setUpdateOffer(null);
+            if (offer.mode === "page") {
+              void api
+                .openReleasePage(offer.url)
+                .then(() => flashNotice(`Opened the SpicyLab ${offer.version} download page`))
+                .catch((e) => flashNotice("The download page could not open: " + String(e)));
+              return;
+            }
             flashNotice(`Downloading SpicyLab ${offer.version}`);
-            void api
-              .updateApply(offer.url ?? "")
-              .catch((e) =>
-                flashNotice("The update did not install: " + String(e))
+            void api.updateApply(offer.url).catch((e) => {
+              flashNotice(
+                "The update did not install: " + String(e) + " Opening the download page.",
               );
+              void api.openReleasePage(releasePage(offer.version)).catch(() => undefined);
+            });
           }}
         />
       )}

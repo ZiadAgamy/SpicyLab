@@ -326,3 +326,74 @@ jobs:
           # binary, so it needs the bare binary as well as the tarball.
           cp target/release/spicylab-app release-assets/spicylab-app
           gh release upload "$GITHUB_REF_NAME" release-assets/spicylab-app --clobber
+
+  # ---------------------------------------------------------------------------
+  # The manifest the app reads at start-up. Written last, and only from the
+  # assets that really landed on the release: an offer pointing at a file
+  # nobody uploaded is worse than no offer at all. Windows and macOS get the
+  # release page, because neither can install an update by replacing its own
+  # file (see self_replace in src-tauri/src/main.rs).
+  # ---------------------------------------------------------------------------
+  publish-manifest:
+    name: publish version.json
+    needs: [package-windows, package-macos, package-linux, linux]
+    # A missing platform (the macOS runners have not been handed out since
+    # December) must not hold the manifest back: it is written from whatever
+    # the release actually has.
+    if: always() && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: write version.json from the assets that landed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json assets -q '.assets[].name' > /tmp/assets.txt
+          echo "assets on $TAG:"; cat /tmp/assets.txt
+          python3 - <<'PY'
+          import json, os, pathlib
+          tag = os.environ["TAG"]
+          version = tag[1:] if tag.startswith("v") else tag
+          repo = os.environ["REPO"]
+          assets = set(pathlib.Path("/tmp/assets.txt").read_text().split())
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+          page = f"https://github.com/{repo}/releases/tag/{tag}"
+          old = json.loads(pathlib.Path("version.json").read_text())
+          platforms = {
+              "windows": {"install": "page", "url": page},
+              "macos": {"install": "page", "url": page},
+          }
+          if "spicylab-app" in assets:
+              platforms["linux"] = {"install": "replace", "url": f"{base}/spicylab-app"}
+          else:
+              platforms["linux"] = {"install": "page", "url": page}
+              print("::warning::no bare linux binary on the release, so linux gets the page")
+          # Notes are written by hand before the tag; only keep them when they
+          # are about this version, never show last release's notes as this one's.
+          notes = old.get("notes") if old.get("version") == version else ""
+          data = {"version": version, "notes": notes, "platforms": platforms}
+          pathlib.Path("version.json").write_text(json.dumps(data, indent=2) + "\n")
+          print(pathlib.Path("version.json").read_text())
+          PY
+
+      - name: commit it to main
+        run: |
+          set -euo pipefail
+          git config user.name "Ziad Agam"
+          git config user.email "68960255+ZiadAgamy@users.noreply.github.com"
+          if git diff --quiet -- version.json; then
+            echo "version.json already points at $TAG"
+            exit 0
+          fi
+          git add version.json
+          git commit -m "Point the app at $TAG"
+          git push origin HEAD:main

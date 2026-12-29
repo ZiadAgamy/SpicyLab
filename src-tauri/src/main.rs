@@ -270,21 +270,25 @@ fn record_start(
         .record_start(&track_id, count_in_bars.unwrap_or(0))
 }
 
-/// Download the published build and hand over to it: a small script waits for
-/// this process to end, swaps the files and starts the new one, so the running
-/// app is never replaced under itself. Every failure comes back as a message
-/// the app can show, and a file that is too small is treated as a failed
-/// download rather than installed.
-#[tauri::command]
-fn update_apply(url: String, app: tauri::AppHandle) -> Result<(), String> {
-    let exe = std::env::current_exe()
-        .map_err(|e| format!("cannot find the app's own file: {e}"))?;
+/// The only place an update may come from: this project's own release assets.
+const RELEASE_DOWNLOAD_PREFIX: &str = "https://github.com/ZiadAgamy/SpicyLab/releases/download/";
+/// The only place the app may send him: this project's own releases.
+const RELEASE_PAGE_PREFIX: &str = "https://github.com/ZiadAgamy/SpicyLab/releases/";
+
+/// Download the published build into a staging file beside the running app.
+/// Nothing is moved until the download has finished and looks like the app, so
+/// a broken download leaves the old build exactly as it was.
+#[cfg(target_os = "linux")]
+fn staged_download(exe: &std::path::Path, url: &str) -> Result<std::path::PathBuf, String> {
+    if !url.starts_with(RELEASE_DOWNLOAD_PREFIX) {
+        return Err("that download is not a SpicyLab release: nothing was installed".to_string());
+    }
     let staging = exe.with_extension("new");
     let _ = std::fs::remove_file(&staging);
     let status = std::process::Command::new("curl")
         .args(["-fL", "--max-time", "900", "-o"])
         .arg(&staging)
-        .arg(&url)
+        .arg(url)
         .status()
         .map_err(|e| format!("the download could not start: {e}"))?;
     if !status.success() {
@@ -296,31 +300,98 @@ fn update_apply(url: String, app: tauri::AppHandle) -> Result<(), String> {
         let _ = std::fs::remove_file(&staging);
         return Err("the downloaded file is too small to be the app: nothing was installed".to_string());
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let pid = std::process::id();
-        let script = format!(
-            "#!/bin/sh\nwhile kill -0 {pid} 2>/dev/null; do sleep 0.2; done\nmv -f '{new}' '{exe}'\nchmod +x '{exe}'\nexec '{exe}'\n",
-            new = staging.display(),
-            exe = exe.display(),
+    Ok(staging)
+}
+
+/// Replace this build with the downloaded one and start it, on Linux only.
+///
+/// Windows and macOS builds do not take this path: a Windows install is a
+/// program in a folder the app does not own, and a macOS build is a bundle, so
+/// writing the downloaded file over what is running there leaves nothing that
+/// starts again. Those builds offer the download page instead (see
+/// version.json and UpdateNotice). An AppImage and a system-wide install are
+/// refused here too, for the same reason: the file cannot be written, and
+/// quitting first would leave him with no app at all.
+#[cfg(target_os = "linux")]
+fn self_replace(exe: &std::path::Path, url: &str) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::var_os("APPIMAGE").is_some() {
+        return Err(
+            "this copy runs from an AppImage, which is read-only: download the new one from the release page"
+                .to_string(),
         );
-        let path = std::env::temp_dir().join("spicylab-update.sh");
-        std::fs::write(&path, script).map_err(|e| format!("cannot stage the update: {e}"))?;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
-        std::process::Command::new("/bin/sh")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| format!("cannot start the update: {e}"))?;
-        app.exit(0);
-        Ok(())
     }
-    #[cfg(not(unix))]
-    {
-        let _ = app;
-        let _ = std::fs::remove_file(&staging);
-        Err("this build cannot update itself yet".to_string())
+    let folder = exe
+        .parent()
+        .ok_or_else(|| "cannot find the app's folder".to_string())?;
+    let probe = folder.join(".spicylab-write-check");
+    if std::fs::write(&probe, b"check").is_err() {
+        return Err(
+            "the app's folder cannot be written to: download the new one from the release page"
+                .to_string(),
+        );
     }
+    let _ = std::fs::remove_file(&probe);
+
+    let staging = staged_download(exe, url)?;
+    let pid = std::process::id();
+    // The old file is only replaced once this process is gone. If the swap
+    // fails, the old build is started again, so a failed update never leaves
+    // him with nothing to run.
+    let script = format!(
+        "#!/bin/sh\nwhile kill -0 {pid} 2>/dev/null; do sleep 0.2; done\nif mv -f '{new}' '{exe}'; then\n  chmod +x '{exe}'\nfi\nrm -f '{new}'\nexec '{exe}'\n",
+        new = staging.display(),
+        exe = exe.display(),
+    );
+    // Named after this process, so a script left behind by an earlier run can
+    // never stand in the way of this one.
+    let path = std::env::temp_dir().join(format!("spicylab-update-{pid}.sh"));
+    std::fs::write(&path, script).map_err(|e| format!("cannot stage the update: {e}"))?;
+    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+    std::process::Command::new("/bin/sh")
+        .arg(&path)
+        .spawn()
+        .map_err(|e| format!("cannot start the update: {e}"))?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn self_replace(exe: &std::path::Path, url: &str) -> Result<(), String> {
+    let _ = (exe, url);
+    Err("this build updates by hand: download the new one from the release page".to_string())
+}
+
+/// Download the published build and hand over to it: a small script waits for
+/// this process to end, swaps the files and starts the new one, so the running
+/// app is never replaced under itself. Every failure comes back as a message
+/// the app can show, and the app is only closed once the swap is under way.
+#[tauri::command]
+fn update_apply(url: String, app: tauri::AppHandle) -> Result<(), String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("cannot find the app's own file: {e}"))?;
+    self_replace(&exe, &url)?;
+    app.exit(0);
+    Ok(())
+}
+
+/// Open the release page in the system browser. Only this project's own
+/// releases, so a bad version.json cannot use it to open anything else.
+#[tauri::command]
+fn open_release_page(url: String) -> Result<(), String> {
+    if !url.starts_with(RELEASE_PAGE_PREFIX) {
+        return Err("that is not a SpicyLab release page".to_string());
+    }
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(target_os = "windows")]
+    let opener = "explorer";
+    std::process::Command::new(opener)
+        .arg(&url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("the browser could not be started: {e}"))
 }
 
 #[tauri::command]
@@ -1662,6 +1733,7 @@ fn main() {
             record_stop,
             cancel_count_in,
             update_apply,
+            open_release_page,
             note_on,
             note_off,
             note_on_vel,

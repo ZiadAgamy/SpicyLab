@@ -186,6 +186,9 @@ export const recordStart = (trackId: string, countInBars = 0) =>
 export const cancelCountIn = () => invoke<void>("cancel_count_in");
 /** Download the published build and restart into it. */
 export const updateApply = (url: string) => invoke<void>("update_apply", { url });
+/** Open the release page in the system browser, for builds that update by hand. */
+export const openReleasePage = (url: string) =>
+  invoke<void>("open_release_page", { url });
 export const recordStop = () => invoke<RecordedTake>("record_stop");
 export const noteOn = (trackId: string, note: number) =>
   invoke<void>("note_on", { trackId, note });

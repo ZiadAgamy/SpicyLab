@@ -1,5 +1,18 @@
 {
   "version": "0.7.9",
   "notes": "The starter sample pack now ships inside the install, so the browser's samples shelf is full instead of empty.",
-  "url": "https://github.com/ZiadAgamy/SpicyLab/releases/download/v0.7.9/spicylab-app"
+  "platforms": {
+    "linux": {
+      "install": "replace",
+      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/download/v0.7.9/spicylab-app"
+    },
+    "windows": {
+      "install": "page",
+      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.9"
+    },
+    "macos": {
+      "install": "page",
+      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.9"
+    }
+  }
 }

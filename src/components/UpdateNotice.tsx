@@ -1,12 +1,9 @@
 import { X } from "@phosphor-icons/react";
 import { ACTION_WEIGHT } from "../lib/icons";
 import { APP_VERSION } from "../lib/version";
+import type { UpdateOffer } from "../lib/update";
 
-export type UpdateOffer = {
-  version: string;
-  notes?: string;
-  url?: string;
-};
+export type { UpdateOffer };
 
 type Props = {
   offer: UpdateOffer;
@@ -17,9 +14,11 @@ type Props = {
 /**
  * A newer build is published. Nothing happens unless he picks it: Not now
  * closes this and leaves the app exactly as it is, and the same version is not
- * offered again.
+ * offered again. A build that cannot install an update itself offers the
+ * download page instead, and says so.
  */
 export default function UpdateNotice({ offer, onLater, onUpdate }: Props) {
+  const byHand = offer.mode === "page";
   return (
     <div className="modal-backdrop" onPointerDown={onLater}>
       <div className="modal modal-update" onPointerDown={(event) => event.stopPropagation()}>
@@ -35,6 +34,12 @@ export default function UpdateNotice({ offer, onLater, onUpdate }: Props) {
             SpicyLab {offer.version} is out. You are on {APP_VERSION}.
           </p>
           {offer.notes ? <p className="modal-text dim">{offer.notes}</p> : null}
+          {byHand ? (
+            <p className="modal-text dim">
+              This copy is updated by hand: the download page opens, and you install the new one
+              over it.
+            </p>
+          ) : null}
         </div>
 
         <div className="modal-foot">
@@ -42,7 +47,7 @@ export default function UpdateNotice({ offer, onLater, onUpdate }: Props) {
             Not now
           </button>
           <button className="abtn acc" onClick={onUpdate}>
-            Update now
+            {byHand ? "Open download page" : "Update now"}
           </button>
         </div>
       </div>

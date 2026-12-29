@@ -57,7 +57,7 @@ Per-track level and pan, a low-pass and a delay on each channel, an FX rack and 
 
 **Desktop**
 - `.spicy` file association and single-instance launching
-- Self-update: the app reads `version.json` at start-up and offers a newer build; nothing installs unless you pick Update now
+- Self-update: the app reads `version.json` at start-up and offers a newer build; nothing installs unless you pick Update now. The manifest names each platform, and only the Linux build replaces itself: Windows and macOS open the download page, because replacing the running file on those systems leaves nothing that starts again.
 
 ## Status
 
