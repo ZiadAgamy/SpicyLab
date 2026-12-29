@@ -642,11 +642,18 @@ struct SampleEntry {
 
 /// Where the shipped samples live: beside the executable in a packaged build,
 /// or the repo's `samples` folder while working from a checkout.
-fn samples_root() -> Option<std::path::PathBuf> {
+fn samples_root(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     if let Ok(dir) = std::env::var("SPICYLAB_SAMPLES") {
         let path = std::path::PathBuf::from(dir);
         if path.is_dir() {
             return Some(path);
+        }
+    }
+    // An installed build keeps the pack in the bundle's resource folder.
+    if let Ok(dir) = app.path().resource_dir() {
+        let candidate = dir.join("samples");
+        if candidate.is_dir() {
+            return Some(candidate);
         }
     }
     let exe = std::env::current_exe().ok()?;
@@ -662,8 +669,9 @@ fn samples_root() -> Option<std::path::PathBuf> {
 /// Every WAV in every pack folder under the samples root. The browser shows
 /// exactly this list, so a sample on disk is a sample in the shelf.
 #[tauri::command]
-fn list_samples() -> Result<Vec<SampleEntry>, String> {
-    let root = samples_root().ok_or_else(|| "no samples folder beside the app".to_string())?;
+fn list_samples(app: tauri::AppHandle) -> Result<Vec<SampleEntry>, String> {
+    let root = samples_root(&app)
+        .ok_or_else(|| "no samples folder found for this install".to_string())?;
     let mut out = Vec::new();
     for pack in std::fs::read_dir(&root).map_err(|e| e.to_string())? {
         let pack = pack.map_err(|e| e.to_string())?;

@@ -60,6 +60,9 @@
         "installMode": "perMachine"
       }
     },
-    "licenseFile": "../LICENSE"
+    "licenseFile": "../LICENSE",
+    "resources": {
+      "../samples": "samples"
+    }
   }
 }
