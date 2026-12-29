@@ -1,0 +1,38 @@
+name: mac-dmg
+
+# Builds the macOS disk image for an already released version without touching
+# any other asset. Used to fill in the 0.7.9 dmg that the release workflow could
+# not build while GitHub was refusing to hand out macOS runners.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build the dmg from
+        required: true
+        default: v0.7.9
+
+jobs:
+  dmg:
+    name: build macos dmg
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - name: install
+        run: npm ci
+      - name: frontend
+        run: npm run build
+      - name: build the dmg
+        run: npx tauri build --bundles dmg
+      - name: keep the dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos
+          path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
