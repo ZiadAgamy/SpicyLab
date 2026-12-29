@@ -1,5 +1,5 @@
 {
-  "version": "0.7.7",
-  "notes": "Escape closes the export dialog, a short window scrolls its tracks instead of hiding them, and a recorded clip shows the take you are hearing. Recording is proved end to end with a real input.",
-  "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.7"
+  "version": "0.7.9",
+  "notes": "The starter sample pack now ships inside the install, so the browser's samples shelf is full instead of empty.",
+  "url": "https://github.com/ZiadAgamy/SpicyLab/releases/download/v0.7.9/spicylab-app"
 }
