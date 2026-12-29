@@ -34,10 +34,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --title "SpicyLab $GITHUB_REF_NAME" \
-            --generate-notes \
-            --verify-tag
+          # A rerun must not wipe the notes: create the release once, then
+          # leave whatever is on it alone.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME already exists, keeping its notes"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --title "SpicyLab $GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi
 
   # ---------------------------------------------------------------------------
   # Stage 1: build the program itself, one runner per system.
