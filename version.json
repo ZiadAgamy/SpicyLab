@@ -1,5 +1,5 @@
 {
-  "version": "0.7.4",
-  "notes": "Track headers and lanes share one row height, tempo points read in BPM, a right-click on a clip no longer writes a tempo point, the piano roll opens on the clip's notes, and double-click opens a clip instead of stacking a new one.",
-  "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.4"
+  "version": "0.7.5",
+  "notes": "Right-clicking anywhere in the app no longer brings up the web view menu, and a short window keeps the timeline on screen instead of hiding every lane.",
+  "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.5"
 }
