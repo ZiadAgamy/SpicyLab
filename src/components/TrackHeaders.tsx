@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, MusicNotes, Record, Waveform, X } from "@phosphor-i
 import type { Track, TrackKind } from "../lib/types";
 import { trackColor } from "../lib/colors";
 import { ACTION_WEIGHT, stateWeight } from "../lib/icons";
+import { onVerticalScroll, publishVerticalScroll } from "../lib/verticalScroll";
 
 type Props = {
   tracks: Track[];
@@ -49,6 +50,23 @@ export default function TrackHeaders({
   const dragRef = useRef<{ from: number; to: number; startY: number; active: boolean } | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragLine, setDragLine] = useState<number | null>(null);
+
+  // The column scrolls with the lane stack, so the two never drift apart and
+  // the tracks past the window height stay reachable.
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const apply = (top: number) => {
+      if (Math.abs(el.scrollTop - top) > 0.5) el.scrollTop = top;
+    };
+    const onScroll = () => publishVerticalScroll(el.scrollTop);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const stop = onVerticalScroll(apply);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      stop();
+    };
+  }, []);
 
   useEffect(() => {
     const rows = () =>

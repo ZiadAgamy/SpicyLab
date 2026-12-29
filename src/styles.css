@@ -411,6 +411,10 @@ input {
   flex: 1 1 auto;
   display: grid;
   grid-template-columns: var(--trackcol) minmax(0, 1fr);
+  /* The row takes the height it is given, never the height of its contents:
+     with a taller project the grid row used to grow past the window and both
+     columns were clipped by this box instead of scrolling inside it. */
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   /* The arrangement is clipped to its own box: without this its last lanes
      painted over the dock, so the panel bottoms never lined up. */
@@ -447,7 +451,20 @@ input {
   grid-auto-rows: var(--lane-h);
   align-content: start;
   min-height: 0;
-  overflow: hidden;
+  /* A project can hold more tracks than the window is tall. The column
+     scrolls instead of clipping, and the lane stack follows it. */
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.tracks-list::-webkit-scrollbar {
+  width: 4px;
+}
+.tracks-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tracks-list::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 2px;
 }
 .trow {
   min-height: 0;
@@ -765,7 +782,15 @@ body.track-dragging {
   grid-auto-rows: var(--lane-h);
   align-content: start;
   min-height: 0;
-  overflow: hidden;
+  /* Scrolls with the track column. Its own bar is hidden: a bar inside the
+     lanes would narrow them and pull the clips off the grid overlay. */
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.lanes::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 .lanes-overlay {
   position: absolute;

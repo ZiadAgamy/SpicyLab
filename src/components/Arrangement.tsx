@@ -21,6 +21,7 @@ import type {
 } from "../lib/types";
 import { beatsPerBar, clipLengthBeats, isMidiClip, projectEndBeat, snapBeat } from "../lib/types";
 import { anchorScrollLeft, beatUnderPointer, zoomFromWheel } from "../lib/zoom";
+import { onVerticalScroll, publishVerticalScroll } from "../lib/verticalScroll";
 import Waveform from "./Waveform";
 
 type Drag = {
@@ -350,6 +351,23 @@ export default function Arrangement({
     observer.observe(el);
     return () => observer.disconnect();
   }, [project.tracks.length]);
+
+  // The lane stack owns the vertical scroll; the track column mirrors it, so a
+  // project with more tracks than the window is tall stays reachable.
+  useEffect(() => {
+    const el = lanesRef.current;
+    if (!el) return;
+    const apply = (top: number) => {
+      if (Math.abs(el.scrollTop - top) > 0.5) el.scrollTop = top;
+    };
+    const onScroll = () => publishVerticalScroll(el.scrollTop);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const stop = onVerticalScroll(apply);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      stop();
+    };
+  }, []);
 
   const beatAt = (clientX: number): number => {
     const el = scroller.current;
