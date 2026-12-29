@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
 import { ACTION_WEIGHT } from "../lib/icons";
@@ -32,6 +32,16 @@ export default function Export({ open, busy, onClose, onExport }: Props) {
   const [depth, setDepth] = useState(24);
   const [bitrate, setBitrate] = useState(320);
   const [stems, setStems] = useState(false);
+
+  // Every other dialog in the app closes on Escape; this one did not.
+  useEffect(() => {
+    if (!open || busy) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, busy, onClose]);
 
   if (!open) return null;
   return createPortal(
