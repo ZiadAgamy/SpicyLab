@@ -23,6 +23,14 @@ export const LIBRARY_KEY = "spicylab.library";
  */
 export const DEVICE_KEY = "spicylab.library.devices";
 
+/**
+ * Every plugin the machine had when the library was last chosen. A plugin
+ * installed after that was never ticked off in the wizard, so it must not stay
+ * hidden behind a list that predates it: the saved list keeps his choice and
+ * anything newer is offered anyway.
+ */
+export const SEEN_KEY = "spicylab.library.seen";
+
 function readList(key: string): string[] | null {
   try {
     const raw = localStorage.getItem(key);
@@ -40,6 +48,10 @@ export function savedLibrary(): string[] | null {
 
 export function savedDevices(): string[] | null {
   return readList(DEVICE_KEY);
+}
+
+export function savedSeen(): string[] | null {
+  return readList(SEEN_KEY);
 }
 
 
@@ -227,6 +239,7 @@ export default function SetupWizard({ open, onClose, emptyProject, onStart }: Pr
     try {
       localStorage.setItem(LIBRARY_KEY, JSON.stringify(picked));
       localStorage.setItem(DEVICE_KEY, JSON.stringify(pickedDevices));
+      localStorage.setItem(SEEN_KEY, JSON.stringify(plugins.map((plugin) => plugin.uid)));
       localStorage.setItem("spicylab.setup", "done");
     } catch {
       // A browser that refuses storage still gets a working session; the

@@ -13,7 +13,7 @@ import type { AutoParam, Clip, MediaAsset, Track } from "../lib/types";
 import { SPICY_EFFECTS, SPICY_INSTRUMENTS, deviceOf } from "../lib/devices";
 import type { SpicyDevice, SpicyEffect } from "../lib/devices";
 import { ACTION_WEIGHT } from "../lib/icons";
-import { savedDevices, savedLibrary } from "./SetupWizard";
+import { savedDevices, savedLibrary, savedSeen } from "./SetupWizard";
 import ClipEditor from "./ClipEditor";
 import type { ApplyTarget } from "./ClipEditor";
 
@@ -214,10 +214,17 @@ export default function Browser({
   // -- lists --------------------------------------------------------------
   const shown = useMemo(() => {
     // The setup wizard decides which plugins appear here; with no choice saved
-    // yet, everything the machine has is offered.
+    // yet, everything the machine has is offered. A plugin installed after that
+    // choice was made was never ticked off in the wizard, so it is offered too
+    // instead of staying invisible until the wizard runs again.
     const library = savedLibrary();
+    const seen = savedSeen();
     const list = (plugins ?? []).filter(
-      (plugin) => library === null || library.includes(plugin.uid),
+      (plugin) =>
+        library === null ||
+        library.includes(plugin.uid) ||
+        seen === null ||
+        !seen.includes(plugin.uid),
     );
     const needle = query.trim().toLowerCase();
     if (needle === "") return list;
@@ -484,6 +491,13 @@ export default function Browser({
           <p className="browser-note">
             No VST3 plugins in the folders above. Add the folder yours live in, or install one and
             rescan.
+          </p>
+        )}
+
+        {plugins !== null && plugins.length > 0 && shown.length === 0 && !query.trim() && (
+          <p className="browser-note">
+            Every VST3 plugin on this machine is hidden by the library choice: Options, then Setup
+            wizard, to tick it back on.
           </p>
         )}
 
