@@ -1178,7 +1178,13 @@ export default function Arrangement({
                       ? Math.max(0.25, duration / secPerBeat)
                       : Math.max(0.25, clipLengthBeats(clip, tempo));
                     const width = Math.max(10, lengthBeats * pxPerBeat);
-                    const asset = project.media.find((item) => item.id === clip.media_id);
+                    // A clip with takes draws the take that is heard, not the
+                    // first one: the engine already plays active_take, so the
+                    // picture has to follow it or a later take looks empty.
+                    const heardTake = clip.takes?.[clip.active_take ?? 0];
+                    const asset = project.media.find(
+                      (item) => item.id === (heardTake?.media_id ?? clip.media_id)
+                    );
                     return (
                       <div
                         key={clip.id}
