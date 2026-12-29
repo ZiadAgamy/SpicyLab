@@ -46,6 +46,20 @@ const REQUESTED_PERIOD: u32 = 512;
 static REQUESTED_PERIOD_OVERRIDE: AtomicU32 = AtomicU32::new(0);
 /// A one-line explanation of an audio fallback, shown in the setup panel.
 static AUDIO_NOTICE: Mutex<Option<String>> = Mutex::new(None);
+/// The project file is written by one save at a time. The app saves on every
+/// edit, so dragging a fader fires a save per tick; two of them overlapping
+/// used to interleave inside the write.
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
+/// Tells one save's temporary file from the next one's.
+static SAVE_TMP: AtomicU64 = AtomicU64::new(0);
+
+/// Hold the save lock until the returned guard is dropped. A panic elsewhere
+/// poisons the lock, which must not stop every later save.
+fn lock_saves() -> std::sync::MutexGuard<'static, ()> {
+    SAVE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn requested_period() -> u32 {
     let chosen = REQUESTED_PERIOD_OVERRIDE.load(Ordering::Relaxed);
@@ -1488,6 +1502,9 @@ impl EngineHandle {
     }
 
     pub fn set_project(&self, project: Project) -> Result<Project, String> {
+        // Saves arrive faster than the disk can take them while a control is
+        // dragged. One at a time, in the order they were asked for.
+        let _saving = lock_saves();
         let mut project = project;
         project.schema = project::SCHEMA;
         project.tempo = project.tempo.clamp(20.0, 300.0);
@@ -1596,6 +1613,7 @@ impl EngineHandle {
     }
 
     pub fn save_as(&self, path: &str, mut project: Project) -> Result<Project, String> {
+        let _saving = lock_saves();
         let path = PathBuf::from(path);
         project.name = name_from_path(&path);
         *self.shared.project_path.lock().unwrap() = path.clone();
@@ -2053,7 +2071,18 @@ fn write_project_atomic(path: &Path, json: &str) -> Result<(), String> {
     use std::io::Write;
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    let tmp = path.with_extension("spicy.tmp");
+    // A name of this save's own: a second save starting while the first is
+    // still writing used to open the same temporary file and rename it out from
+    // under the other one, which could leave half a project behind.
+    let stem = path
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or("project");
+    let tmp = dir.join(format!(
+        ".{stem}.{}.{}.tmp",
+        std::process::id(),
+        SAVE_TMP.fetch_add(1, Ordering::Relaxed)
+    ));
     let mut file = std::fs::File::create(&tmp)
         .map_err(|e| format!("cannot save {}: {e}", tmp.display()))?;
     file.write_all(json.as_bytes())
