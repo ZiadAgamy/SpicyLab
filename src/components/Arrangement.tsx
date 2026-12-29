@@ -983,6 +983,7 @@ export default function Arrangement({
                 className={`lane${index % 2 === 1 ? " alt" : ""}${
                   selectedTrack === track.id ? " sel" : ""
                 }`}
+                onContextMenu={(event) => event.preventDefault()}
                 onPointerDown={(event) => {
                   onSelectTrack(track.id);
                   // In automation mode the lane edits points, not the playhead.
