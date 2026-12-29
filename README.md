@@ -61,7 +61,7 @@ Per-track level and pan, a low-pass and a delay on each channel, an FX rack and 
 
 ## Status
 
-Version 0.7.8. The arrangement, piano roll, mixer, export and recording are proved end to end; recording was proved with a real input signal on a machine with no sound card, using a virtual capture device.
+Version 0.7.9. The arrangement, piano roll, mixer, export and recording are proved end to end; recording was proved with a real input signal on a machine with no sound card, using a virtual capture device.
 
 Third-party plugins are proved too. Odin 2 by TheWaveWarden, a free VST3 with a Linux build, was installed into /usr/lib/vst3, appears in the Library, loads on a track with its 2339 parameters listed, and a keyboard note through it reaches the master output: -12.4 dB at the master measured through the engine's audio callback, and -15.7 dB on the app's own peak meter. The plugin needs a display when it loads; a headless load crashes it. It is part of the project, not of the session: save, close, reopen, and it comes back on its track with the settings it had.
 
