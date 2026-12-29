@@ -740,7 +740,11 @@ body.track-dragging {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: auto;
+  /* Sideways only. The wheel over the arrangement zooms, and the browser also
+     scrolled this box with it, which pushed the ruler and the header rows up
+     out of sight; the lane stack owns the vertical scroll. */
+  overflow-x: auto;
+  overflow-y: hidden;
   position: relative;
 }
 .arr-content {
@@ -4514,4 +4518,35 @@ select,
   font-size: 8px;
   color: var(--bone-dim);
   border: 1px solid var(--line2);
+}
+
+/* ================= pinned header rows ================= */
+/* The marker, section and tempo rows hold their place while the track lanes
+   scroll under them, the way the Tempo spacer does in the track column.
+   Without this a tall project scrolls its own headers away and leaves an
+   empty band at the top of the timeline. */
+.lanes > .tempo-lane {
+  position: sticky;
+  z-index: 3;
+  height: var(--lane-h);
+}
+.lanes > .tempo-lane:nth-child(1) {
+  top: 0;
+}
+.lanes > .tempo-lane:nth-child(2) {
+  top: var(--lane-h);
+}
+.lanes > .tempo-lane:nth-child(3) {
+  top: calc(var(--lane-h) * 2);
+}
+/* The name and the points sit at the top of the row, so the taller row does
+   not stretch a marker flag or a section bar down the whole lane. */
+.lanes > .marker-lane .marker-point,
+.lanes > .section-lane .section-block {
+  height: 22px;
+}
+/* The grid lines are painted over the lanes, so they have to be over the
+   pinned rows too, or the header loses its bars. */
+.lanes-overlay {
+  z-index: 4;
 }
