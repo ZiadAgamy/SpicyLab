@@ -1,6 +1,6 @@
 {
-  "version": "0.7.9",
-  "notes": "The starter sample pack now ships inside the install, so the browser's samples shelf is full instead of empty.",
+  "version": "0.7.10",
+  "notes": "The top bar fits a narrow window now: EXPORT, IMPORT and SAVE stay in reach when SpicyLab opens at its default size, instead of running off the right edge.",
   "platforms": {
     "linux": {
       "install": "replace",
