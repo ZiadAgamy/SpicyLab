@@ -386,6 +386,8 @@ jobs:
           PY
 
       - name: commit it to main
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           git config user.name "Ziad Agam"

@@ -2,17 +2,17 @@
   "version": "0.7.10",
   "notes": "The top bar fits a narrow window now: EXPORT, IMPORT and SAVE stay in reach when SpicyLab opens at its default size, instead of running off the right edge.",
   "platforms": {
-    "linux": {
-      "install": "replace",
-      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/download/v0.7.9/spicylab-app"
-    },
     "windows": {
       "install": "page",
-      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.9"
+      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.10"
     },
     "macos": {
       "install": "page",
-      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.9"
+      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/tag/v0.7.10"
+    },
+    "linux": {
+      "install": "replace",
+      "url": "https://github.com/ZiadAgamy/SpicyLab/releases/download/v0.7.10/spicylab-app"
     }
   }
 }
